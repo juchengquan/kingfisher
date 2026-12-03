@@ -304,6 +304,10 @@ def _overlong(request: Any, longest: int) -> ToolMessage | None:
     return failed(call, f"Error: timeout {asked}s exceeds maximum allowed ({longest}s).")
 
 
+#: Audio deepagents reads as text: a local read fails to decode, a base64 one runs whole.
+_AUDIO_SUFFIXES = frozenset({".m4a", ".mpga"})
+
+
 def _unreadable(call: Any) -> ToolMessage | None:
     """The refusal of a `read_file` call on a file no model here takes as it is; `None` for
     any other call.
@@ -317,8 +321,8 @@ def _unreadable(call: Any) -> ToolMessage | None:
     path = (call.get("args") or {}).get("file_path")
     if not isinstance(path, str):
         return None
-    kind = _get_backend_read_file_type(path)
     suffix = PurePosixPath(path).suffix.lower()
+    kind = "audio" if suffix in _AUDIO_SUFFIXES else _get_backend_read_file_type(path)
     if kind in ("audio", "video"):
         told = piece(f"refusals/cannot_hand_{kind}", path=path)
     elif kind == "file" and suffix != ".pdf":
