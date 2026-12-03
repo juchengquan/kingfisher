@@ -136,6 +136,8 @@ def test_every_graph_is_told_to_read_a_file_whole_and_shown_the_default(reading,
     ("name", "said"),
     [
         ("call.mp3", ("audio", "audio")),
+        ("memo.m4a", ("audio", "audio")),
+        ("memo.mpga", ("audio", "audio")),
         ("clip.mp4", ("video", "video")),
         ("clip.mkv", ("video", "video")),
         ("deck.pptx", ("a .pptx file", ".pptx files")),

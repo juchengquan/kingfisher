@@ -2464,7 +2464,8 @@ is sent one, and the summarizer counts it there too. A reference by URL or file 
 carries nothing to count, and passes.
 
 **`read_file` is not run on audio, video, or a `.ppt` or `.pptx`.** The kinds are
-deepagents' own reading of the extension, which counts `.mkv` as video. Langgraph turns a
+deepagents' own reading of the extension, which counts `.mkv` as video, and adds the
+`.m4a` and `.mpga` audio it reads as text. Langgraph turns a
 block list holding audio or video into one JSON string before any middleware sees it, so
 a 4 MB `.mp3` reached the model as 5.6 million characters of text, and only refusing the
 call stops it; a `.pptx` is the block above. The refusal says to call a tool that reads
