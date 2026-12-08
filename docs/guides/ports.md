@@ -337,7 +337,7 @@ and its sentence says them again:
 | `scratch_folder_left` | a scratch run's folder could not be removed | `path`, `reason` |
 | `scratch_run_limit_failed` | your `ScratchRunLimit` raised | `kind`, `graph`, `error_type`, `error_at` |
 | `scratch_run_limit_not_a_bool` | your `ScratchRunLimit` answered neither `True` nor `False` | `kind`, `graph`, `answered` |
-| `structured_content_dropped` | structured data an offered tool returned could not be written as JSON, so none was kept; the call succeeded | `tool`, `call` |
+| `structured_content_dropped` | structured data an offered tool returned could not be written as JSON, so none was kept; the call succeeded. `call` is `None` for a call inside a program or a compiled subagent | `tool`, `call` |
 | `structured_content_not_kept` | structured data a tool returned could not be saved beside its result | `tool`, `call`, `result`, `path`, `reason` |
 | `turn_file_not_copied` | a file a turn left could not be copied; `files.jsonl` says which and why | `folder` |
 | `turn_files_not_kept` | no file a turn left was copied, a listing having come back cut short | none |
@@ -471,7 +471,8 @@ A result kingfisher records — not a file tool's, nor the checklist's — is fi
 `/records/tool_results/` once it leaves the conversation, or as it arrives where it is
 too long to show whole, and the session's ledger names its file. Structured data a tool
 returned beside it is saved there as it arrives, as `<id>-<tool>.structured.json`, and
-the same row names it. Two things leave a
+the same row names it; on an `eval` or `task` row it holds `{"calls": [...]}`, the data
+of the calls its program or compiled subagent made, an object like every data file. Two things leave a
 file there that no row names: a turn that died before it wrote its ledger, and a result
 older than `KINGFISHER_KEEP_RESULTS_ROUNDS` keeps, once its row is expired. Kingfisher's
 own plugin removes them; yours decides instead — keep them in an archive, count them,

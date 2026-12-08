@@ -685,7 +685,7 @@ def build_agent(  # noqa: PLR0912, PLR0913, PLR0915 -- the composition root: eac
             permitted,
             gated=gated,
             # Wrapped: a call from code meets none of the guards on this graph's stack.
-            offered=guarded_tools(surface.carried, paths),
+            offered=guarded_tools(surface.carried, paths, program=True),
         )
 
     if skills_at is not None and permitted is not None:

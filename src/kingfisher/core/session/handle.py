@@ -67,7 +67,10 @@ class Session:
     def structured(self, entry_id: str) -> dict[str, Any]:
         """The structured data one tool result carried beside its text, by the id
         `RunResult.ledger` gave it: a `ToolResult`'s `structured_content`, an MCP tool's
-        `structuredContent`, or a content-and-artifact pair's artifact.
+        `structuredContent`, or a content-and-artifact pair's artifact. For an `eval` or
+        `task` call, `{"calls": [...]}`: `{"tool", "args", "structured_content"}` for each
+        call its program or compiled subagent made that returned data, in the order they
+        returned.
 
         `ResultError` for an id this session has no row for, for a result that carried no
         structured data, and for data kept nowhere -- expired with its text, or refused
