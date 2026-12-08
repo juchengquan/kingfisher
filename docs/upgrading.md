@@ -18,6 +18,25 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## A pair's artifact is data only where its tool says so, after #1332
+
+- **A tool declaring `response_format="content_and_artifact"` no longer keeps its
+  artifact as data** unless its `metadata` holds `"kingfisher_data": True`. Since #1326
+  every pair's artifact was saved beside its text, named on its row and in a `structured
+  data:` line. A pair written since then for the model to read its artifact needs the
+  mark, `my_tool.metadata = {"kingfisher_data": True}`, or to return a `ToolResult`.
+  `kingfisher doctor` names each pair it will not keep, in an `ok` row, `tool data`. A
+  `ToolResult` and an MCP tool are unchanged.
+- **A program calling an unmarked pair is handed its content again**, as before #1328,
+  not `{content, structuredContent}`. Its line in `eval`'s prompt shows `string` where the
+  tool is annotated `tuple[str, ...]`, and `unknown` otherwise. A marked pair is handed
+  the shape, as every pair was.
+- **An unmarked pair's artifact raises no warning**: a pydantic model, which JSON cannot
+  write, raised `structured_content_dropped` on every call.
+- **Data is no longer kept from offered tools only.** A built-in that hands data -- an
+  MCP tool, or a marked pair -- keeps it too. deepagents' `execute` keeps nothing, as
+  before.
+
 ## A turn names the scratchpad only to an agent that can write there, after #1331
 
 - **A turn granted none of `execute`, `write_file` and `edit_file` no longer ends on the

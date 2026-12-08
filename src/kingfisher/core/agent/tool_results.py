@@ -16,10 +16,14 @@ from langchain_core.tools import BaseTool, StructuredTool, Tool
 # `RunnableConfig` above is imported to run, not only to type.
 from langchain_core.tools.base import _get_runnable_config_param, _signature_parameters
 
-from kingfisher.core.definitions.tools.result import ToolResult, blocks
+from kingfisher.core.definitions.tools.result import PAIR, ToolResult, artifact_is_data, blocks
 from kingfisher.core.logged import warn
 
-PAIR = "content_and_artifact"
+
+class _Returned(dict):
+    """A `ToolResult`'s data as the message's artifact, told apart by its type from an
+    artifact the tool's own code reads -- `execute`'s exit code on a `ToolMessage` it
+    writes itself among them, which no rule on the tool could see."""
 
 
 def as_pair(value: Any, *, declared: bool) -> Any:
@@ -28,7 +32,8 @@ def as_pair(value: Any, *, declared: bool) -> Any:
     `declared` is whether the tool asked for the pair itself, and so returns one already.
     """
     if isinstance(value, ToolResult):
-        return blocks(value.content), value.structured_content
+        data = value.structured_content
+        return blocks(value.content), None if data is None else _Returned(data)
     return value if declared else (value, None)
 
 
@@ -36,16 +41,22 @@ def structured_part(tool: Any, artifact: Any, *, call: str | None) -> dict[str, 
     """The structured data `artifact`, what `tool` answered beside its content, carries
     to keep, or `None`.
 
-    A `ToolResult`'s data, or a pair's artifact, as a JSON object: a value that is not one
-    is kept as `{"result": value}`, as MCP's own SDK wraps it. An MCP tool, which
-    LangChain marks with `metadata["mcp"]`, keeps only its artifact's
-    `structured_content`, whatever else LangChain adds beside it. An artifact JSON cannot
-    write is dropped with a warning, and the call goes on.
+    A `ToolResult`'s data, or the artifact of a tool `artifact_is_data` says hands data,
+    as a JSON object: a value that is not one is kept as `{"result": value}`, as MCP's own
+    SDK wraps it. An MCP tool keeps only its artifact's `structured_content`, whatever
+    else LangChain adds beside it. An artifact JSON cannot write is dropped with a
+    warning, and the call goes on.
     """
-    if artifact is not None and "mcp" in (getattr(tool, "metadata", None) or {}):
-        artifact = artifact.get("structured_content") if isinstance(artifact, Mapping) else None
-    if artifact is None:
+    if isinstance(artifact, _Returned):
+        return dict(artifact)
+    # Before the JSON check: an unmarked pair's artifact is the tool's own code's, a
+    # pydantic model as often as not, and warning on it would warn on every call.
+    if artifact is None or not artifact_is_data(tool):
         return None
+    if "mcp" in (getattr(tool, "metadata", None) or {}):
+        artifact = artifact.get("structured_content") if isinstance(artifact, Mapping) else None
+        if artifact is None:
+            return None
     try:
         # `allow_nan=False`: Python writes `NaN`, which no JSON reader takes back.
         json.dumps(artifact, allow_nan=False)
@@ -66,7 +77,7 @@ def data_type(tool: BaseTool) -> Any | None:
     `None` for a tool a program is handed as it returns.
 
     `T` for a tool annotated `-> ToolResult[T]`, `dict` for a bare `ToolResult` and for
-    any tool declaring the pair, every MCP tool among them. Decided per tool, never per
+    a tool whose artifact is data, every MCP tool among them. Decided per tool, never per
     call, so the type the program is shown is the shape every call hands it.
     """
     returned = _return_annotation(tool)
@@ -74,7 +85,20 @@ def data_type(tool: BaseTool) -> Any | None:
         return dict
     if get_origin(returned) is ToolResult and (named := get_args(returned)):
         return named[0]
-    return dict if tool.response_format == PAIR else None
+    return dict if artifact_is_data(tool) else None
+
+
+def content_type(tool: BaseTool) -> Any:
+    """What a program calling `tool`, a pair whose artifact is not data, is shown it
+    returns: `str` where its annotation says its content is text, else `Any`.
+
+    The program is handed the content alone, and LangChain makes any content but text or
+    a list of blocks one JSON string, so the annotation's first type is not always what
+    arrives; left as written, `tuple[str, dict]` is drawn as a list.
+    """
+    returned = _return_annotation(tool)
+    first = get_args(returned)[:1] if get_origin(returned) is tuple else ()
+    return str if first == (str,) else Any
 
 
 def _return_annotation(tool: BaseTool) -> Any:

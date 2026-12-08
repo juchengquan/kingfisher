@@ -2382,13 +2382,55 @@ named from the same route, id and tool segment as the text's file, and the row g
 - **A value that is not a JSON object is kept as `{"result": value}`**, as MCP's Python
   SDK wraps a function's non-object return, so every reader of a data file reads an
   object. One JSON cannot write is dropped with a `structured_content_dropped` warning,
-  and the call succeeds: a pair's artifact may be any Python object, a retriever's list of
-  `Document`s among them, and failing the call would have the model run the tool again.
-- **Only offered tools keep data.** deepagents puts an artifact on every `execute` -- its
-  exit code and whether the output was cut -- which the text already says; kept, it was a
-  file a command. A failed call keeps nothing, as it gets no row. A call from `eval`'s
-  code or inside a compiled subagent gets no row, so its data goes on the `eval` or `task`
-  call's, below.
+  and the call succeeds: a marked pair's artifact may still be any Python object, and
+  failing the call would have the model run the tool again.
+- **A failed call keeps nothing**, as it gets no row. A call from `eval`'s code or inside
+  a compiled subagent gets no row, so its data goes on the `eval` or `task` call's, below.
+  *Reversed the same day: **only offered tools keep data**, which was there for deepagents'
+  `execute` and its exit code; the next entry's rule keeps nothing of it, so the recorder
+  asks no list of names.*
+
+**A pair's artifact is data only where its tool says so, with
+`metadata={"kingfisher_data": True}`.** *(2026-12-08, reversing the same day's rule that
+every pair's is.)* Data is kept from a `ToolResult`, from an MCP tool, and from a
+content-and-artifact pair carrying that mark. Any other artifact stays on the message for
+the deployment's own code, with no file, no row fields, no data line and no warning, and
+a program calling the tool is handed its content, as before the shape below.
+
+- **LangChain's definition, and every user of it seen.** `ToolMessage.artifact` is "not
+  meant to be sent to the model" but "needed in other parts of the code". The three pair
+  users seen mean it so -- a downstream deployment's execute-style tools handing
+  `{"exit_code": N}`, a toolkit handing a pydantic model, retrievers handing `Document`s --
+  as does deepagents' `execute`, which writes its exit code on a message of its own.
+- **Kept, every pair cost four things.** A data file holding only an exit code, and a
+  `structured data:` line the text already said, on every call; a
+  `structured_content_dropped` warning on every call of a tool whose artifact is a
+  pydantic model, which `json.dumps` refuses; a program handed `{content,
+  structuredContent}` in place of the text it was written against, so `out.includes(...)`
+  threw; and a subagent's answer naming those files.
+- **Reversed on the day it landed**, the cheapest it will ever be: no release carried a
+  pair written to mean data.
+- **One flat key, beside LangChain's own `mcp`**: no class or field to learn, it goes on
+  any `BaseTool`, and a tool written against LangChain alone still imports nothing of
+  kingfisher -- so the key is documented, not exported as a constant, since a tool willing
+  to import kingfisher returns a `ToolResult`. `True` exactly, so `"false"` marks nothing;
+  `doctor` names a pair whose mark is anything else.
+- **A `ToolResult`'s data is told by its type on the artifact**, a `dict` subclass, not by
+  asking the tool: `execute`'s message carries its exit code with no pair declared, and no
+  rule on a tool's `response_format` tells that from a `ToolResult`'s. A built-in can now
+  hand data only as an MCP tool or a marked pair, each saying so. The subclass becomes a
+  plain dict when checkpointed (measured), and the recorder has read it by then.
+- **An unmarked pair's line in `eval`'s prompt shows its content**: `string` where its
+  annotation is `tuple[str, ...]`, `unknown` otherwise, since LangChain makes any other
+  content one JSON string unless it is a list of blocks. Left as written, the runner
+  draws `tuple[str, dict]` as `unknown[]` (measured).
+- **`kingfisher doctor` names each pair whose artifact is not kept**, as an `ok` row,
+  `tool data`, absent where there is none. Not a warning: most pairs mean their artifact
+  for code, and a row warning on them would be a deployment's standing noise. It sees the
+  definition files only; a tool an embedding deployment passes from code is seen by
+  nothing before a run, and no runtime warning was added, for the same reason.
+- **Not taken: a mark to opt out.** Every LangChain-idiomatic pair would need it to escape
+  the four costs above, and the pair that means data is the rare one.
 - **`Session.structured` raises `ResultError` for a result with no data**, as `result`
   does for an id with no row: one exception for every way there is nothing to hand back,
   and the message says which -- no such id, none returned, expired, or refused by the
@@ -2413,8 +2455,9 @@ text, a pair's text, an MCP tool's text, the data dropped every time (measured).
   the plan's `{content, structured_content}`. If a real-model check finds models reading
   `res.content` as a string, the fallback is plain text, not a second shape.
 - **Decided per tool, not per call**: a tool annotated `-> ToolResult` or
-  `-> ToolResult[T]`, or declaring `content_and_artifact`, every MCP tool among them.
-  The runner draws each tool's line in `eval`'s prompt from its return annotation, so a
+  `-> ToolResult[T]`, an MCP tool, or a pair marked as holding data. *Every pair declaring
+  `content_and_artifact` was, until reversed the same day: see* A pair's artifact is data
+  only where its tool says so. The runner draws each tool's line in `eval`'s prompt from its return annotation, so a
   rule per call would show one type and hand another; every other tool is handed what it
   returns, as before. One exception: a `ToolResult` from a tool *not* so annotated is
   still handed over in the shape, since its pieces alone lose its data, and the guide

@@ -23,7 +23,8 @@ from kingfisher.core.request import Decision, Resume
 from kingfisher.core.result import AWAITING, LedgerEntry
 from kingfisher.core.session.ledger import Ledger
 from kingfisher.core.session.store import KeptLedger
-from kingfisher.plugins import LocalSessions
+from kingfisher.plugins import LocalSessions, ShellSettings
+from kingfisher.plugins.sessions.sandbox.confinement import EXTERNAL
 from tests.conftest import EVERY_TOOL, an_agent, read_record, start, subagents_dir, tools_dir
 from tests.unit.scripted import Scripted
 
@@ -33,6 +34,7 @@ from typing import Annotated
 
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import InjectedToolCallId, tool
+from pydantic import BaseModel
 
 from kingfisher import ToolResult
 
@@ -54,6 +56,27 @@ def ranked(region: str):
 def unwritable(region: str):
     """Return data JSON cannot write."""
     return "two seen", {"seen": {1, 2}}
+
+
+# Their artifacts are data for the model, which a pair's is only where its tool says so.
+ranked.metadata = {"kingfisher_data": True}
+unwritable.metadata = {"kingfisher_data": True}
+
+
+@tool(response_format="content_and_artifact")
+def exited(region: str):
+    """Run a command, its exit code beside its output for the deployment's own code."""
+    return "ran", {"exit_code": 0}
+
+
+class Shape(BaseModel):
+    rows: int
+
+
+@tool(response_format="content_and_artifact")
+def modelled(region: str):
+    """Count the rows, handing the deployment's own code a pydantic model."""
+    return "3 rows", Shape(rows=3)
 
 
 @tool(response_format="content_and_artifact")
@@ -91,7 +114,7 @@ def met(region: str) -> ToolResult:
     return ToolResult(content=f"{region} met", structured_content={"region": region})
 
 
-TOOLS = [sales, ranked, unwritable, remote, captioned, refused, met]
+TOOLS = [sales, ranked, unwritable, exited, modelled, remote, captioned, refused, met]
 '''
 
 RESEARCHER = """name: researcher
@@ -259,6 +282,39 @@ def test_data_json_cannot_write_is_dropped_with_a_warning_and_the_call_succeeds(
     assert _warned(caplog) == [("structured_content_dropped", "unwritable", "c1")]
 
 
+@pytest.mark.parametrize(
+    ("tool", "text"), [("exited", "ran"), ("modelled", "3 rows")], ids=["exit code", "model"]
+)
+def test_an_unmarked_pairs_artifact_is_left_to_the_tools_own_code(
+    structured, caplog, tool, text
+):
+    """LangChain's artifact is for the tool's own code, and kept as data an exit code was a
+    file and a line on every call, and a pydantic model a `structured_content_dropped`
+    warning on every call."""
+    with caplog.at_level(logging.WARNING):
+        result = _run(structured, _asking(tool))
+
+    (entry,) = result.ledger
+    assert (entry.structured_path, entry.structured_size) == (None, None)
+    assert _kept(structured) == []
+    assert _handed("c1").content == f"{text}\n[A-0001]"
+    assert _handed("c1").artifact is not None, "the artifact is still the tool's to read"
+    assert not [one for one in caplog.records if hasattr(one, "kingfisher")]
+
+
+def test_the_shells_exit_code_is_not_data(structured):
+    """deepagents puts `execute`'s exit code on a `ToolMessage` it writes itself, not as a
+    pair, so a rule asking only whether a pair is marked kept it as a file a command."""
+    shelled = Kingfisher(structured, sessions=LocalSessions(shell=ShellSettings(sandbox=EXTERNAL)))
+
+    result = _run(structured, _call(("execute", {"command": "echo hi"}, "c1")), kf=shelled)
+
+    (entry,) = result.ledger
+    assert "exit_code" in _handed("c1").artifact, "the control: the shell set its artifact"
+    assert (entry.structured_path, entry.structured_size) == (None, None)
+    assert _kept(structured) == []
+
+
 def test_a_failed_calls_data_is_never_saved(structured):
     """A failure's data saved beside nothing would be a file no row named, and read back
     as what the call found."""
@@ -397,7 +453,7 @@ def test_a_rewind_moves_the_data_with_its_text(structured):
 #: Granted by name: a request granting nothing leaves `tools.*` off inside `eval`.
 PROGRAMMED = Capabilities(
     builtin_tools=("eval", "task"),
-    tools=("sales", "ranked", "captioned", "met"),
+    tools=("sales", "ranked", "captioned", "met", "exited"),
     subagents=("surveyor",),
 )
 
@@ -436,6 +492,7 @@ def test_a_programs_data_is_saved_in_one_file_its_eval_row_names(structured):
                 "e1",
                 "tools.sales({region: 'north'})",
                 "tools.captioned({region: 'north'})",
+                "tools.exited({region: 'north'})",
                 "tools.ranked({region: 'south'})",
             )
         ),
@@ -445,7 +502,8 @@ def test_a_programs_data_is_saved_in_one_file_its_eval_row_names(structured):
     held = (_folder(structured) / "A-0001-eval.structured.json").read_bytes()
     assert (entry.call, entry.structured_path, entry.structured_size) == ("e1", saved, len(held))
     # An object, as every data file is, so a reader of any row's data reads one shape; the
-    # calls in the order they returned, and the call with no data adding nothing.
+    # calls in the order they returned, and the calls with no data, an unmarked pair among
+    # them, adding nothing.
     assert json.loads(held) == {
         "calls": [
             _ran("sales", "north", DATA),

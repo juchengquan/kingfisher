@@ -278,6 +278,48 @@ def test_doctor_sees_an_agents_moved_tool_that_nothing_else_would(cfg):
     Kingfisher(cfg, sessions=LocalSessions())
 
 
+PAIRS = '''
+from langchain_core.tools import tool
+
+
+@tool(response_format="content_and_artifact")
+def {name}(x: str):
+    """Answer with an artifact beside the text."""
+    return "ran", {{"exit_code": 0}}
+
+
+{marked}
+TOOLS = [{name}]
+'''
+
+
+def _pair(folder: Path, name: str, *, marked: bool = False) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    mark = f"{name}.metadata = {{'kingfisher_data': True}}" if marked else ""
+    (folder / f"{name}.py").write_text(PAIRS.format(name=name, marked=mark), encoding="utf-8")
+
+
+def test_doctor_names_each_pair_whose_artifact_is_not_kept(cfg):
+    """A pair written for the model to read fails nowhere and is read by nothing, and
+    the only place that says so is this row; naming a marked one would send its author
+    to add a mark it has, and naming a tool with no artifact, every tool there is."""
+    _pair(tools_dir(cfg), "exited")
+    (tools_dir(cfg) / "probe.py").write_text(A_TOOL, encoding="utf-8")
+    _pair(tools_dir(cfg), "ranked", marked=True)
+    _pair(subagents_dir(cfg) / "surveyor" / "tools", "probed")
+    (subagents_dir(cfg) / "surveyor" / "surveyor.yaml").write_text(
+        "name: surveyor\ndescription: Surveys.\nsystem_prompt: |\n  Survey.\n", encoding="utf-8"
+    )
+
+    (check,) = [c for c in examine(cfg) if c.name == "tool data"]
+
+    assert (check.verdict, check.detail) == (
+        "ok",
+        "2 tools return an extra value kingfisher does not keep: exited, surveyor::probed",
+    )
+    assert "kingfisher_data" in check.remedy
+
+
 def test_a_clean_catalogue_says_its_tool_references_are_fine(cfg, shipped):
     """The control: the shipped presets use the long form, so this would fail if the
     check were wrong about the layout it ships with.

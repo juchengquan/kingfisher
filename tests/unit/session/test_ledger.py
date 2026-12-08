@@ -1673,7 +1673,9 @@ def test_a_command_is_stamped_in_a_copy_that_keeps_the_rest_of_it(ledgered):
 
     asked = {"name": "task", "id": "t1", "args": {}}
     handed = recorder.wrap_tool_call(
-        SimpleNamespace(tool_call=asked, state={"messages": [_calls(("task", {}, "t1"))]}),
+        SimpleNamespace(
+            tool_call=asked, tool=None, state={"messages": [_calls(("task", {}, "t1"))]}
+        ),
         lambda _: returned,
     )
 

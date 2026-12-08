@@ -75,6 +75,14 @@ def remote(region: str):
 
 # As LangChain's MCP adapter marks every tool it converts.
 remote.metadata = {"mcp": {"server": {"name": "stand-in"}}}
+# A pair's artifact is data only where its tool says so.
+ranked.metadata = {"kingfisher_data": True}
+
+
+@tool(response_format="content_and_artifact")
+def exited(region: str) -> tuple[str, dict]:
+    """Run a command, its exit code beside its output for the deployment's own code."""
+    return f"{region} ran", {"exit_code": 0}
 
 
 def counts(region: str) -> dict[str, int]:
@@ -87,10 +95,10 @@ def said(region: str) -> str:
     return f"{region}: 3"
 
 
-TOOLS = [sales, worded, unannotated, ranked, remote, counts, said]
+TOOLS = [sales, worded, unannotated, ranked, remote, exited, counts, said]
 '''
 
-NAMES = ("sales", "worded", "unannotated", "ranked", "remote", "counts", "said")
+NAMES = ("sales", "worded", "unannotated", "ranked", "remote", "exited", "counts", "said")
 
 #: Every tool called once, what each handed back kept whole.
 PROGRAM = (
@@ -185,11 +193,12 @@ def test_a_program_is_handed_mcps_result_shape(programmed):
 
 
 def test_a_tool_with_no_data_to_hand_is_handed_over_as_before(programmed):
-    """Every program written against a tool that returns a dict or a string broken, by a
-    shape meant only for tools with data beside their pieces."""
+    """Every program written against a tool that returns a dict or a string, or a pair
+    whose artifact is its own code's, broken by a shape meant only for tools with data
+    beside their pieces: `out.includes(...)` throws on an object."""
     got = _ran(programmed)
 
-    assert (got["counts"], got["said"]) == ({"north": 3}, "north: 3")
+    assert (got["counts"], got["said"], got["exited"]) == ({"north": 3}, "north: 3", "north ran")
 
 
 def _line(prompt: str, tool: str) -> str:
@@ -201,8 +210,8 @@ def _line(prompt: str, tool: str) -> str:
 
 def test_the_type_each_tool_is_shown_is_what_it_hands_the_program(programmed):
     """A program told `ToolResult[Sales]` returns `unknown`, and a pair's `tuple[str,
-    dict]` a list, reading `.content` from a value it was told nothing of; and a plain
-    tool's line changed with them."""
+    dict]` a list, reading `.content` from a value it was told nothing of, or indexing
+    the text an unmarked pair hands it; and a plain tool's line changed with them."""
     _ran(programmed)
     prompt = Scripted.heard[0][0].text
 
@@ -211,7 +220,8 @@ def test_the_type_each_tool_is_shown_is_what_it_hands_the_program(programmed):
     )
     shaped = f"{{ content: {PIECES}; structuredContent?: Record<string, unknown> }}"
     assert [_line(prompt, one) for one in ("worded", "ranked", "remote")] == [shaped] * 3
-    assert (_line(prompt, "counts"), _line(prompt, "said")) == (
+    assert (_line(prompt, "counts"), _line(prompt, "said"), _line(prompt, "exited")) == (
         "Record<string, unknown>",
+        "string",
         "string",
     )

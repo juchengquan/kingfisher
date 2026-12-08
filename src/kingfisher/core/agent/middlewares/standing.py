@@ -155,7 +155,6 @@ def standing_middleware(  # noqa: PLR0913 -- one keyword per thing a standing on
     # Ahead of the guards, so it records the arguments the model wrote, before
     # `GuardedCallsMiddleware` rewrites them to host paths.
     if recorder is not None:
-        recorder.offered = names
         standing.append(recorder)
     standing.append(
         StepBudgetMiddleware(budget, subagent=kind != "agent")

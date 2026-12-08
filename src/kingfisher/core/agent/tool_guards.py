@@ -25,6 +25,7 @@ from .tool_context import ToolContext, naming
 from .tool_results import (
     PAIR,
     as_pair,
+    content_type,
     data_type,
     for_program,
     handed,
@@ -79,7 +80,12 @@ class GuardedTool(BaseTool):
     def _returns(self) -> Any | None:
         # What the runner draws a tool's line in `eval`'s prompt from, so it must be the
         # shape `_answered` hands the program, not the one the tool returns.
-        return None if self._data is None else shown_type(self._data)
+        if self._data is not None:
+            return shown_type(self._data)
+        # A pair with no data is handed its content alone, not the tuple it is annotated as.
+        if self.program and self.inner.response_format == PAIR:
+            return content_type(self.inner)
+        return None
 
     @functools.cached_property
     def _injected_args_keys(self) -> frozenset[str]:

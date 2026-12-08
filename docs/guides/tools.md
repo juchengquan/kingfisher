@@ -267,7 +267,49 @@ piece of no type kingfisher knows or missing a field it needs, `structured_conte
 that is not a dict, or one JSON cannot write — a `set` inside it, or a `NaN`.
 
 The data travels on the result as LangChain's `artifact`, from a tool the agent or a
-subagent calls. A program `eval` runs is handed it too, as the next section says.
+subagent calls. A program `eval` runs is handed it too, as [the section after
+next](#what-a-program-is-handed) says.
+
+### An artifact is for your own code
+
+LangChain's `response_format="content_and_artifact"` pair hands the model the content and
+keeps the artifact on the `ToolMessage` for the code around the model: "not meant to be
+sent to the model", in LangChain's words. kingfisher reads it the same way. An exit code,
+a pydantic model or a retriever's `Document`s stay on the message for your middleware and
+your callers, and nothing is saved, shown to the model, or warned about.
+
+Data for the model goes in a `ToolResult`. A pair whose artifact *is* that data says so
+with one key in its `metadata`, beside the `mcp` key LangChain's MCP adapter sets:
+
+```python
+from langchain_core.tools import tool
+
+
+@tool(response_format="content_and_artifact")
+def query_sales(region: str):
+    """Total sales for one region."""
+    total = ...
+    return f"{region}: {total} sales", {"region": region, "total": total}
+
+
+query_sales.metadata = {"kingfisher_data": True}
+```
+
+The key needs no import of kingfisher, and its value must be `True`. A marked pair's
+artifact is kept as a `ToolResult`'s data is, and a program is handed it in the same
+shape.
+
+`kingfisher doctor` names the pairs whose artifact it will not keep, so one written for
+the model to read is not missed:
+
+```text
+ok    tool data  2 tools return an extra value kingfisher does not keep: fetch_sales, run_query
+                 -> return a ToolResult, or set metadata={'kingfisher_data': True} on the tool, if the model should read it
+```
+
+An `ok`, since most pairs mean their artifact for code, and no row where there is none.
+It reads the definition files only: a tool an embedding deployment passes from code is
+not listed, and nothing warns about one at run time.
 
 ### What a program is handed
 
@@ -291,7 +333,8 @@ with says what every call returns:
 | --- | --- | --- | --- |
 | annotated `-> ToolResult[Sales]` | the pieces as you wrote them; a string as one text piece | your data | `Sales`'s fields, one level deep |
 | annotated `-> ToolResult` | as above | your data | `Record<string, unknown>` |
-| declaring `response_format="content_and_artifact"` | its LangChain blocks made MCP's pieces again | the data as it is kept, above | `Record<string, unknown>` |
+| a pair marked `metadata={"kingfisher_data": True}` | its LangChain blocks made MCP's pieces again | the data as it is kept, below | `Record<string, unknown>` |
+| a pair without the mark | not this shape: its content alone, a string as a string, as the tool's own text | — | `string` where annotated `tuple[str, ...]`, otherwise `unknown` |
 | an MCP tool | LangChain's blocks made MCP's pieces again: a URL becomes a `resource_link`, a file's base64 a `resource` holding `blob` and `mimeType`, with no `uri`, which LangChain does not keep | the server's `structuredContent` | `Record<string, unknown>` |
 | any other | unchanged: a string as a string, a dict as an object | — | unchanged |
 
@@ -327,14 +370,14 @@ What is kept is one JSON object:
 | The tool returned | Kept |
 | --- | --- |
 | a `ToolResult` with `structured_content` | `structured_content` |
-| a content-and-artifact pair whose artifact is a dict | the artifact |
-| a pair whose artifact is a list, a number or a string | `{"result": <the artifact>}`, as MCP's own SDK wraps one |
+| a [marked](#an-artifact-is-for-your-own-code) pair whose artifact is a dict | the artifact |
+| a marked pair whose artifact is a list, a number or a string | `{"result": <the artifact>}`, as MCP's own SDK wraps one |
 | an MCP tool, marked by LangChain with `metadata["mcp"]` | the artifact's `structured_content`, the server's `structuredContent`; any other key LangChain puts beside it is left out |
-| a pair whose artifact JSON cannot write, a `set` or a `Document` | nothing: the call succeeds and a `structured_content_dropped` warning says so |
+| a marked pair whose artifact JSON cannot write, a `set` or a `Document` | nothing: the call succeeds and a `structured_content_dropped` warning says so |
+| a pair without the mark, or a `ToolMessage` the tool writes itself with an artifact, as deepagents' `execute` does with its exit code | nothing, and no warning: the artifact is your code's |
 
-Only the tools you offer keep data: a built-in tool's artifact, such as the exit code
-deepagents puts on `execute`'s, is not kept. A failed call keeps nothing. Nothing caps
-the file's size; `KINGFISHER_SESSION_MAX_BYTES` caps the session's.
+A failed call keeps nothing. Nothing caps the file's size;
+`KINGFISHER_SESSION_MAX_BYTES` caps the session's.
 
 The data file lives and goes with its text: `KINGFISHER_KEEP_RESULTS_ROUNDS` expires
 both, a rewind moves both out of the agent's reach and back, and a turn that dies before
@@ -428,8 +471,10 @@ A two-tuple is content-and-artifact only if you asked for it with
 `@tool(response_format="content_and_artifact")`, which then *requires* the pair
 and raises naming the type it got instead. Without that declaration a tuple is
 read as a list: JSON, unless every item is a content block. The pair still works as
-LangChain has it, and a `ToolResult` is taken in its place: a tool declaring the pair
-may return either, and a `ToolResult` is read as one whatever the tool declared.
+LangChain has it, its artifact your code's unless
+[marked](#an-artifact-is-for-your-own-code), and a `ToolResult` is taken in its place:
+a tool declaring the pair may return either, and a `ToolResult` is read as one whatever
+the tool declared.
 
 ## When a tool fails
 
