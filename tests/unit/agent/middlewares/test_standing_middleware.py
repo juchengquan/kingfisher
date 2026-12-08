@@ -118,6 +118,7 @@ def test_the_agent_is_wrapped_in_standing_then_switched_then_offered(cfg, sessio
         "ProgramDispatchMiddleware",
         "_Offered",
         "PromptCachingMiddleware",
+        "ToolResultMiddleware",
         "OfferedToolFailureMiddleware",
     ]
 
@@ -144,6 +145,7 @@ def test_general_purpose_is_wrapped_in_standing_then_offered(cfg, session_dir):
         "NarrowedSkillsMiddleware",
         "_Offered",
         "PromptCachingMiddleware",
+        "ToolResultMiddleware",
         "OfferedToolFailureMiddleware",
     ]
 

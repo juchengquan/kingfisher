@@ -629,6 +629,11 @@ is what the decorator is *for*, which cost an experiment to establish.
   `[]` as empty content. Reading `_format_output` alone predicts the first of those
   wrong. Pinned by `tests/unit/agent/test_tool_returns.py`. *(2026-10-12,
   langgraph-prebuilt 1.1.0.)*
+- **An `audio` block is not tool-result content.** langchain-core's
+  `TOOL_MESSAGE_BLOCK_TYPES` leaves it out, so a result list holding LangChain's own
+  `create_audio_block` is `json.dumps`ed whole, every other block's base64 with it,
+  where the same bytes in a `file` block stay a block. So a `ToolResult`'s MCP audio
+  piece is handed over as a `file` block. *(2026-12-08, langchain-core 1.8.0.)*
 - **A `Command` returned by an offered tool is applied, not wrapped.**
   `_format_output` hands back any `ToolOutputMixin` untouched, and both
   `ToolMessage` and langgraph's `Command` are one -- so a tool can replace its own

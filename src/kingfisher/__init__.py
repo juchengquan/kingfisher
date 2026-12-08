@@ -21,6 +21,8 @@ _EXPORTS = {
     "UNSCOPED": "kingfisher.core.access.source_ids",
     # How a tool file says who may use its tool, or gives it another name.
     "ToolSpec": "kingfisher.core.definitions.tools.spec",
+    # What a tool returns to keep data beside what the model reads.
+    "ToolResult": "kingfisher.core.definitions.tools.result",
     "Capabilities": "kingfisher.core.access.capabilities",
     "CapabilityError": "kingfisher.core.access.capabilities",
     "InputsError": "kingfisher.core.session.files",
@@ -161,6 +163,7 @@ __all__ = [
     "SessionBusyError",
     "SubagentError",
     "ToolContext",
+    "ToolResult",
     "ToolSpec",
     "TurnFiles",
     "TurnIdError",
@@ -209,6 +212,7 @@ if TYPE_CHECKING:
     from kingfisher.core.definitions.subagents.spec import PortableSubagent as PortableSubagent
     from kingfisher.core.definitions.subagents.spec import RunOn as RunOn
     from kingfisher.core.definitions.subagents.spec import SubagentError as SubagentError
+    from kingfisher.core.definitions.tools.result import ToolResult as ToolResult
     from kingfisher.core.definitions.tools.spec import ToolSpec as ToolSpec
     from kingfisher.core.environment import config_from_env as config_from_env
     from kingfisher.core.environment import paths_from_env as paths_from_env

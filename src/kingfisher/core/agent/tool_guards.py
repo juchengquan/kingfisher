@@ -14,17 +14,13 @@ from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackMan
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 
-# langchain's own reading of what a `_run` takes, so the inner tool is handed exactly what
-# its `run` would hand it. It finds the config parameter by resolving the annotation, so
-# `RunnableConfig` above is imported to run, not only to type.
-from langchain_core.tools.base import _get_runnable_config_param, _signature_parameters
-
 from .host_paths import HostPathError, UnreachablePathError
 from .middlewares.recorder import ran
 from .middlewares.scratch_runs import HANDED
 from .middlewares.stopping import NOT_RUN, on_a_thread, stopping, unless_stopping, waited_for
 from .session_paths import SessionPaths, as_asked, refusal_text
 from .tool_context import ToolContext, naming
+from .tool_results import PAIR, as_pair, handed
 
 
 class GuardedTool(BaseTool):
@@ -87,19 +83,6 @@ class GuardedTool(BaseTool):
         except (UnreachablePathError, HostPathError) as escaped:
             raise ToolException(refusal_text(escaped, self.paths)) from escaped
 
-    def _handed(self, run: Any, config: RunnableConfig, manager: Any) -> dict[str, Any]:
-        """What the inner tool's `run` would pass its `_run` besides the arguments.
-
-        The inner `_run` is called, not its `invoke`: a second run would report every
-        call twice to each callback, the run log and a deployment's tracer alike.
-        """
-        handed: dict[str, Any] = {}
-        if manager is not None and _signature_parameters(run).get("run_manager"):
-            handed["run_manager"] = manager
-        if param := _get_runnable_config_param(run):
-            handed[param] = config
-        return handed
-
     def _failed(self, exc: Exception, asked: dict[str, Any]) -> ToolException:
         # The type as well as the message: `FileNotFoundError: /inputs/x.csv` tells a
         # model far more than the path.
@@ -124,9 +107,7 @@ class GuardedTool(BaseTool):
         args, runner = self._with_runner(self._translated(kwargs))
         with self._named():
             try:
-                return self.inner._run(
-                    **args, **self._handed(self.inner._run, config, run_manager)
-                )
+                answer = self.inner._run(**args, **handed(self.inner._run, config, run_manager))
             except ToolException:
                 raise
             except Exception as exc:
@@ -134,6 +115,7 @@ class GuardedTool(BaseTool):
             finally:
                 if runner is not None:
                     runner.close()
+        return as_pair(answer, declared=self.inner.response_format == PAIR)
 
     async def _arun(
         self,
@@ -151,13 +133,14 @@ class GuardedTool(BaseTool):
         checked = self.inner._arun if own else self.inner._run
         with self._named():
             try:
-                handed = self._handed(checked, config, run_manager)
+                given = handed(checked, config, run_manager)
                 if not on_a_thread(self.inner):
-                    return await self.inner._arun(**args, **handed)
-                # Checked again where its thread begins: the turn may stop while it waits
-                # for one.
-                begun = unless_stopping(self.inner)._arun(**args, **handed)
-                result, cancelled = await waited_for(begun)
+                    result, cancelled = await self.inner._arun(**args, **given), None
+                else:
+                    # Checked again where its thread begins: the turn may stop while it
+                    # waits for one.
+                    begun = unless_stopping(self.inner)._arun(**args, **given)
+                    result, cancelled = await waited_for(begun)
             except ToolException:
                 raise
             except Exception as exc:
@@ -167,7 +150,7 @@ class GuardedTool(BaseTool):
                     runner.close()
         if cancelled is not None:
             raise cancelled
-        return result
+        return as_pair(result, declared=self.inner.response_format == PAIR)
 
 
 def guarded_tools(
@@ -204,7 +187,9 @@ def _guarded(
         name=inner.name,
         description=inner.description,
         args_schema=declared,
-        response_format=inner.response_format,
+        # Always the pair, so a `ToolResult` keeps its data; `as_pair` passes any other
+        # answer on as the tool gave it.
+        response_format=PAIR,
         return_direct=inner.return_direct,
         handle_tool_error=True,
     )

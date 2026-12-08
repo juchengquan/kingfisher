@@ -2315,6 +2315,12 @@ Nothing reads a return annotation, and `GuardedCallsMiddleware` catches exceptio
 passes values through: a dict reaches the model as `json.dumps`, and a `Command` is
 applied by the graph, not wrapped.
 
+*Since 2026-12-08 it adds one, `ToolResult`*: its pieces reach the model as LangChain's
+blocks and its data rides on the message as the artifact. It is caught on the tool, a
+copy answering in pairs that `ToolResultMiddleware` swaps in and `GuardedTool` is,
+because langchain has made any other value one string before a middleware sees it.
+Every other return still passes through as langchain has it.
+
 **Refusing the `Command` was considered and rejected**, and will be proposed again. The
 check is five lines. The loader's refusals each catch a *near miss* that yields a
 successful wrong answer -- `TOOLS = [Shout]` for `[Shout()]` loads and answers with a

@@ -51,6 +51,9 @@ DIFFERS = {
     "core/agent/tool_guards.py:GuardedTool._arun": (
         "a wrapped tool with no async run of its own is run through its sync one"
     ),
+    "core/agent/tool_results.py:_Reporting._arun": (
+        "a wrapped tool with no async run of its own is run through its sync one"
+    ),
     "core/agent/middlewares/stopping.py:StoppingMiddleware.awrap_tool_call": (
         "a cancel lets go of a call on a thread at once, which closing a sync stream does not"
     ),
