@@ -57,7 +57,8 @@ def test_a_replacement_reaches_what_a_turn_says_on_its_graph_threads(scripted, r
 def test_a_replacement_reaches_the_prompt_and_the_task(scripted):
     """The system prompt is cached across turns and the task's notes are written before the
     graph exists; either reading kingfisher's own would leave half a turn in English."""
-    an_agent(scripted)
+    # `execute`, or the task is told nothing of the scratchpad to reword.
+    an_agent(scripted, builtin_tools="[execute]")
     _replace(scripted, "session", "会话: /{{inputs}} /{{outputs}} /{{scratchpad}}")
     _replace(scripted, "turn/scratchpad", "草稿 /{{scratchpad}}/ ({{scratchpad}}).")
     kf = Kingfisher(scripted, sessions=LocalSessions())

@@ -9,7 +9,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from kingfisher.core.agent.middlewares.result_rows import DATA, readable_size
-from kingfisher.core.agent.prompting import piece
+from kingfisher.core.agent.prompting import piece, scratchpad_line
 from kingfisher.core.layout import Layout
 from kingfisher.core.result import LedgerEntry, MemoryEntry, PendingDecision, RunEvent
 
@@ -133,12 +133,14 @@ def turn_message(  # noqa: PLR0913 -- one per fact a message can carry
     unavailable: tuple[str, ...] = (),
     drift: Drift | None = None,
     unfinished: bool = False,
+    granted: tuple[str, ...] | None = None,
 ) -> tuple[Part, ...]:
     """The task and the caller's note, plus this turn's facts and nothing more, each
     piece naming who wrote it.
 
     `earlier` is the ledger as the turn found it, or `None` for a graph the deployment
-    supplied, which records nothing.
+    supplied, which records nothing. `granted` is the tools the turn offers, `None` being
+    every one.
     """
     # Beside the task, as the caller wrote it: it is the caller's, and kingfisher's lines
     # after it are about where the work is done.
@@ -158,18 +160,13 @@ def turn_message(  # noqa: PLR0913 -- one per fact a message can carry
     # Here, never in the system prompt: a line changing every turn in the cached prefix
     # would miss the cache on every call.
     shown = ledger_shown(earlier) if earlier is not None else ""
-    ledger = f"\n\n{shown}" if shown else ""
-    # Both spellings, though the system prompt states the rule: told only there, the
-    # agent passed the virtual path to `execute` in 4 runs of 10, each failure costing
-    # about three times the whole task.
+    lines = f"{scratchpad_line(granted, layout)}{arrived}{drifted}{lacking}".lstrip()
+    said = "\n\n".join(one for one in (lines, shown) if one)
     return (
         Part(task, "user"),
         *noted,
         *warned,
-        Part(
-            f"\n\n{piece('turn/scratchpad', layout)}{arrived}{drifted}{lacking}{ledger}",
-            "kingfisher",
-        ),
+        *((Part(f"\n\n{said}", "kingfisher"),) if said else ()),
     )
 
 

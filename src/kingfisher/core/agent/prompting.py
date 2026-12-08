@@ -94,6 +94,11 @@ _EXPIRING = "tool_results/expiring"
 #: where `write_file` replaces it whole. Not `execute`, which may run where `/memory` is not.
 _SAVERS = (EDIT_FILE, WRITE_FILE)
 
+#: What a turn's message says of the scratchpad, to an agent holding `execute` and to one
+#: saving there with `_SAVERS` alone. Nothing to the rest, readers too: told of a folder to
+#: work in, an agent holding no tool to write there searched for a shell in 2 runs of 8.
+_SCRATCH = {True: "turn/scratchpad", False: "turn/scratchpad_file_tools"}
+
 #: What is said of a shell that says nothing, which is only what holds wherever a
 #: shell runs. No `execute` line: deepagents' own stands.
 _ELSEWHERE = ("shell_elsewhere.md", "shell_elsewhere_skills.md")
@@ -316,6 +321,18 @@ def _held(tools: Collection[str] | None) -> tuple[str, ...]:
 def _saver(held: tuple[str, ...]) -> str | None:
     """The file tool memory is saved with, or `None` where `held` has neither."""
     return next((name for name in _SAVERS if name in held), None)
+
+
+def scratchpad_line(tools: Collection[str] | None, layout: Layout) -> str:
+    """What a turn's message says of the scratchpad to an agent granted `tools`, `None`
+    being everything, or nothing where it holds no tool that writes there."""
+    shelled = tools is None or EXECUTE in tools
+    if not shelled and _saver(_held(tools)) is None:
+        return ""
+    # Both spellings to a shell, though the system prompt states the rule: told only
+    # there, the agent passed the virtual path to `execute` in 4 runs of 10, each failure
+    # costing about three times the whole task.
+    return piece(_SCRATCH[shelled], layout)
 
 
 def memory_guidelines(

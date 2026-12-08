@@ -445,6 +445,7 @@ class Preparation:
             unavailable=not_offered(history, prepared.granted),
             drift=drift,
             unfinished=prepared.earlier_turn_unfinished,
+            granted=prepared.granted,
         )
         # The whole message, kingfisher's lines included, as deepagents measured it. Only
         # once built, after the inputs are placed, since it names them: a refusal leaves
