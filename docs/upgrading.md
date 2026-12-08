@@ -18,6 +18,16 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## A program may call a tool by the tool's own name, after #1330
+
+- **`tools.query_sales(...)` in a program `eval` runs now calls
+  `tools.querySales(...)`**, where it failed with `TypeError: not a function`. The
+  camelCase name is still the one `eval`'s prompt shows and `Object.keys(tools)` lists,
+  but `"query_sales" in tools` is now `true` for a tool the program holds. A gated tool,
+  and `task`, stay out of `tools` under either name.
+- **The `eval` tool `InterpreterMiddleware` registers is kingfisher's**, running
+  langchain-quickjs's own twice a call: the prelude adding those names, then the program.
+
 ## A subagent's answer names its run's data files, after #1329
 
 - **A `task` result's `structured data:` line may name several files**, comma-separated,

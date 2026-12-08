@@ -958,6 +958,24 @@ directly, and `filter_tools_for_ptc` called on its own.*
   error there, it fails the dispatch alone: the turn runs on and ends with nothing
   pending, the gated call never runs, and the session's next turn is unaffected.
   *(2026-10-29, langchain-quickjs 0.3.8, langgraph 1.2.15.)*
+- **Every `tools.*` function is named in camelCase, and nothing changes it.** The
+  sandbox puts `query_sales` at `tools.querySales(...)`, through `to_camel_case`, and
+  rebuilds `globalThis.tools` holding those keys alone; `CodeInterpreterMiddleware`
+  takes no parameter for it, and 0.3.12 and 0.4.0 name them the same way, 0.4.0 making
+  `tools` a `Proxy` over the host. Models call the name the tool is offered under: on
+  MiniMax-M3.1-Flash, twelve of twelve first programs, one a turn, called
+  `tools.query_sales(...)` and failed with `TypeError: not a function`, whether or not
+  the user's message named the tool. Each turn recovered by reading
+  `Object.keys(tools)`, at one to three more model calls, and in one the failed
+  programs' `let` bindings broke a later program. *(2026-12-08, langchain-quickjs
+  0.3.8.)*
+- **A program is reprinted before it runs**, through OXC with `TOP_LEVEL_CONST_TO_VAR`,
+  one statement to a line and blank lines dropped, so the line an error names counts
+  reprinted statements, not the model's lines: `const a = 1\n\n\nnull.x` is reported on
+  line 2, as is `"use strict"; x = 1`. So any text in front of a program is at least a
+  line: one statement there moved a line-3 error to line 4, an arrow function's body to
+  line 12. Every program runs strict whether it says so or not. *(2026-12-08,
+  langchain-quickjs 0.3.8, quickjs-rs 0.2.5.)*
 
 - **The sandbox snapshots 1,280KB a turn whether or not `eval` runs.** A floor rather than a
   cost that scales with the work: one run called it zero times in forty-five tool calls and
