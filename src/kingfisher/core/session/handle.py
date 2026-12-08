@@ -64,6 +64,21 @@ class Session:
         """`result`, for a caller on an event loop."""
         return await adrive(self._service._result_in(self.id, entry_id, self._opened))
 
+    def structured(self, entry_id: str) -> dict[str, Any]:
+        """The structured data one tool result carried beside its text, by the id
+        `RunResult.ledger` gave it: a `ToolResult`'s `structured_content`, an MCP tool's
+        `structuredContent`, or a content-and-artifact pair's artifact.
+
+        `ResultError` for an id this session has no row for, for a result that carried no
+        structured data, and for data kept nowhere -- expired with its text, or refused
+        by the backend.
+        """
+        return drive(self._service._structured_in(self.id, entry_id, self._opened))
+
+    async def astructured(self, entry_id: str) -> dict[str, Any]:
+        """`structured`, for a caller on an event loop."""
+        return await adrive(self._service._structured_in(self.id, entry_id, self._opened))
+
     def memory(self) -> tuple[MemoryEntry, ...]:
         """This session's memory entries, by the ids a turn would give them; none without
         a memory file."""

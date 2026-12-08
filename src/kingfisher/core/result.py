@@ -189,6 +189,13 @@ class LedgerEntry:
     #: `path`, whose `None` also means a result still in the conversation, which a later
     #: save files.
     unkept: bool = False
+    #: Where the structured data the tool returned beside its text is saved, as JSON,
+    #: beside the text's file; `None` where it returned none, or once it is gone with
+    #: the text: expired, or refused by the backend.
+    structured_path: str | None = None
+    #: The length in bytes of that file; `None` where the tool returned no structured
+    #: data. Kept once the file is gone, so a reader can tell there was some.
+    structured_size: int | None = None
 
 
 @dataclass(frozen=True)

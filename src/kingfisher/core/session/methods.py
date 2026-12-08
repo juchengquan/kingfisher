@@ -11,7 +11,7 @@ from kingfisher.core.request import Request, Resume
 from .file_history import forget_in_copies, kept_bytes
 from .files import read_artifact
 from .handle import Session
-from .ledger import read_result
+from .ledger import read_result, read_structured
 from .memory import forget_entry, memory_entries, memory_entry
 from .memory_writer import unread_dropped
 from .model import (
@@ -155,6 +155,12 @@ class SessionMethods:
     def _result_in(self, session_id: str, number: str, opened: list[Any]) -> Steps[str]:
         files = yield from self._existing_files(session_id, opened)
         return (yield from read_result(files, number))
+
+    def _structured_in(
+        self, session_id: str, number: str, opened: list[Any]
+    ) -> Steps[dict[str, Any]]:
+        files = yield from self._existing_files(session_id, opened)
+        return (yield from read_structured(files, number))
 
     def _memory_in(self, session_id: str, opened: list[Any]) -> Steps[tuple[Any, ...]]:
         files = yield from self._existing_files(session_id, opened)

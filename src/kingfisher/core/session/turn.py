@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from kingfisher.core.agent.middlewares.result_rows import readable_size
+from kingfisher.core.agent.middlewares.result_rows import DATA, readable_size
 from kingfisher.core.agent.prompting import piece
 from kingfisher.core.layout import Layout
 from kingfisher.core.result import LedgerEntry, MemoryEntry, PendingDecision, RunEvent
@@ -281,14 +281,18 @@ def _listed(entries: Sequence[LedgerEntry]) -> list[str]:
 
 def ledger_line(entry: LedgerEntry) -> str:
     """One entry, ending in its file; or in why it has none, saying nothing for one still
-    in the conversation."""
+    in the conversation; then the file of its structured data, where it has one."""
     called = f"{entry.tool} {entry.args}" if entry.args else entry.tool
     line = f"{entry.id} {called} -> {readable_size(entry.size)}"
     if entry.path is not None:
-        return f"{line}  {entry.path}"
-    if entry.expired_in is not None:
-        return f"{line}  expired"
-    return f"{line}  not kept" if entry.unkept else line
+        line = f"{line}  {entry.path}"
+    elif entry.expired_in is not None:
+        line = f"{line}  expired"
+    elif entry.unkept:
+        line = f"{line}  not kept"
+    if entry.structured_path is not None:
+        line = f"{line}  {DATA} {entry.structured_path}"
+    return line
 
 
 def decision_needed(waiting: tuple[PendingDecision, ...]) -> RunEvent:

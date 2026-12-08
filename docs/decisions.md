@@ -2329,7 +2329,60 @@ applied by the graph, not wrapped.
 blocks and its data rides on the message as the artifact. It is caught on the tool, a
 copy answering in pairs that `ToolResultMiddleware` swaps in and `GuardedTool` is,
 because langchain has made any other value one string before a middleware sees it.
-Every other return still passes through as langchain has it.
+Every other return still passes through as langchain has it. What becomes of the data
+is the next entry.
+
+**A tool's structured data is kept as JSON beside its text, saved as the call returns,
+and the model reads it from that file, never from the conversation.** *(2026-12-08, from
+a grilled plan.)* The recorder writes it as `/records/tool_results/A-0042-<tool>.structured.json`,
+named from the same route, id and tool segment as the text's file, and the row gains
+`structured_path` and `structured_size`.
+
+- **Beside the text, under the same id**, so the one rule that already holds the text
+  holds the data: a `glob` for `A-0042-*` finds both, the sweep keeps what a row names,
+  expiry blanks both paths on the row and the sweep takes both files, and a rewind
+  moves both, because each of the three reads the row and the row names both. A store of
+  its own would be a second lifetime to keep in step with the first.
+- **Saved as the call returns, whatever the text's length**, where the text waits until
+  it leaves the conversation. The text is in the conversation until then; the data never
+  is, so a file saved later would be one the model could not read in the turn that asked
+  for it. **A crash loses it** as it loses that turn's rows: the next turn's sweep removes
+  a file no row names. Accepted; keeping the text and the data through a crash is work of
+  its own, for both together.
+- **The model reads it from the file, and is told where.** The result ends with
+  `structured data: <path>` above its id, and the next message's list line names it too.
+  Shown in the conversation, a table's rows would be paid for on every later call, and
+  much of it is what the text already says. No sentence in the prompt: a real-model check
+  after this decides whether one is needed. A handle clearing makes does not name it; the
+  list line and the `glob` still do.
+- **No size limit.** `session_max_bytes` already caps what a session holds, and a second
+  cap on one file would refuse data the session has room for.
+- **An MCP tool is recognised by `metadata["mcp"]`**, which LangChain's adapter puts on
+  every tool it converts, and its artifact's `structured_content` is kept whatever else
+  the artifact holds: the adapter's `MCPToolArtifact` says it leaves room for more keys,
+  so a check of its shape would break on the day it grows one.
+- **A value that is not a JSON object is kept as `{"result": value}`**, as MCP's Python
+  SDK wraps a function's non-object return, so every reader of a data file reads an
+  object. One JSON cannot write is dropped with a `structured_content_dropped` warning,
+  and the call succeeds: a pair's artifact may be any Python object, a retriever's list of
+  `Document`s among them, and failing the call would have the model run the tool again.
+- **Only offered tools keep data.** deepagents puts an artifact on every `execute` -- its
+  exit code and whether the output was cut -- which the text already says; kept, it was a
+  file a command. A failed call keeps nothing, as it gets no row. A call from `eval`'s
+  code or inside a compiled subagent gets no row, so no data either, until programs are
+  given theirs.
+- **`Session.structured` raises `ResultError` for a result with no data**, as `result`
+  does for an id with no row: one exception for every way there is nothing to hand back,
+  and the message says which -- no such id, none returned, expired, or refused by the
+  backend. The row keeps `structured_size` once the file is gone, so the last two are told
+  from the first.
+
+**A result's text pieces are saved a line each.** LangChain's `.text` runs text blocks
+together, so a caption and the line under it were saved as `Sales by region, Q3North
+highest`. The conversation the next turn replays joins them the same way, so a result
+of several text pieces is filed as it arrives, while the pieces are still apart; filed
+when it left the conversation, its copy there would no longer match its row's size, and
+it would be kept nowhere. *(2026-12-08.)*
 
 **Refusing the `Command` was considered and rejected**, and will be proposed again. The
 check is five lines. The loader's refusals each catch a *near miss* that yields a
@@ -2812,6 +2865,8 @@ repeated safely; and filing every result off the call's path, which keeps the co
 of eleven harnesses surveyed files every result as it arrives: Claude Code and deepagents
 file past a size, Anthropic's context editing and JetBrains' study keep nothing, and
 deepagents' summary step files as it takes a result out of view. *(2026-11-03.)*
+*Since 2026-12-08 a result of several text pieces is filed as it arrives too, and a
+tool's structured data is saved beside it as it arrives: see* What a tool returns.
 
 **A long result the backend would not keep is previewed all the same, and says so.** Its
 last line is `full result not kept; call <tool> again for less` where a kept one names its

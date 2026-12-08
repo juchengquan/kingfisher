@@ -40,8 +40,8 @@ def results_placed(
     off_path: frozenset[str],
 ) -> Steps[str | None]:
     """Move each saved result whose row's turn is in `off_path` out of the tool results
-    folder, and each whose turn is not back into it; `None` once every one is where it
-    belongs, else why one is not.
+    folder, its structured data with it, and each whose turn is not back into it; `None`
+    once every one is where it belongs, else why one is not.
 
     Every row of every branch, so a rewind forward finds what an earlier one moved. A file
     no row names is the sweep's, and stays where it is.
@@ -50,8 +50,9 @@ def results_placed(
     hide: dict[str, bool] = {}
     for exchange in (*ledger.all_exchanges, *ledger.all_unclosed):
         for entry in exchange:
-            if entry.path is not None and entry.path.startswith(shown_route):
-                hide[entry.path.removeprefix(shown_route)] = entry.turn in off_path
+            for path in (entry.path, entry.structured_path):
+                if path is not None and path.startswith(shown_route):
+                    hide[path.removeprefix(shown_route)] = entry.turn in off_path
     shown = yield from _names_in(files, shown_route)
     hidden = yield from _names_in(files, OFF_PATH_RESULTS_ROUTE)
     if shown is None or hidden is None:

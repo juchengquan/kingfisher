@@ -397,8 +397,9 @@ def _kept(text: str, off_path: frozenset[str] = frozenset()) -> KeptLedger:
         for given in (row.get("id"), row.get(RESERVED)):
             if isinstance(given, str) and (number := ENTRY_ID.fullmatch(given)):
                 last = max(last, int(number.group(1)))
-        if isinstance(row.get("path"), str):
-            paths.add(row["path"])
+        paths.update(
+            one for one in (row.get("path"), row.get("structured_path")) if isinstance(one, str)
+        )
         if isinstance(row.get("run"), str) and isinstance(row.get("access"), list):
             runs.setdefault(row["run"], []).append(_listed(row["access"]))
         if (entry := _entry(row)) is not None:
@@ -472,14 +473,16 @@ def expired(
     # the path does, or a rewind would keep its file past the rounds forever.
     old = max(len(earlier.all_exchanges) - kept, 0)
     # One still in the conversation as well as one filed: expired there, it gets no file
-    # when it leaves, and its handle says to call the tool again.
+    # when it leaves, and its handle says to call the tool again. One whose text the
+    # backend refused still has its structured data to lose.
     expiring = {
         entry.id
         for exchange in (*earlier.all_exchanges[:old], *earlier.all_unclosed[:old])
         for entry in exchange
-        if entry.expired_in is None and not entry.unkept
+        if entry.expired_in is None and (not entry.unkept or entry.structured_path)
     }
-    return patched(earlier, {one: {"path": None, "expired_in": turn} for one in expiring})
+    gone = {"path": None, "structured_path": None, "expired_in": turn}
+    return patched(earlier, dict.fromkeys(expiring, gone))
 
 
 def patched(earlier: KeptLedger, changes: Mapping[str, Mapping[str, Any]]) -> KeptLedger:

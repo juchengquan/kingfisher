@@ -267,9 +267,50 @@ piece of no type kingfisher knows or missing a field it needs, `structured_conte
 that is not a dict, or one JSON cannot write — a `set` inside it, or a `NaN`.
 
 The data travels on the result as LangChain's `artifact`, from a tool the agent calls,
-a subagent calls or `eval`'s code calls. **Nothing reads it yet**: the model and a
-program in `eval` are handed `content` alone, and kingfisher writes the data nowhere a
-caller can read it.
+a subagent calls or `eval`'s code calls.
+
+### Where the data is kept, and how to read it
+
+**A call the agent or a subagent makes keeps its data as JSON beside its text**, in
+the session's tool results folder: `/records/tool_results/A-0042-query_sales.structured.json`
+beside the result's own `A-0042-query_sales.txt`. It is saved as the call returns,
+however short the text, so the model can read it in the same turn. The model is not
+shown the data; the result it reads ends with a line naming the file, above its id:
+
+```text
+north: 3 sales
+structured data: /records/tool_results/A-0042-query_sales.structured.json
+[A-0042]
+```
+
+and the next message's list of results names it too. The agent reads it with
+`read_file`. The ledger row on `RunResult.ledger` gives the file as `structured_path`
+and its size as `structured_size`; a caller reads the data with
+`session.structured("A-0042")` (`astructured` on an event loop), or
+`kingfisher result --structured --session ID A-0042` at a terminal. Asking for a result
+that has no data raises `ResultError`, as asking for an id with no row does.
+
+What is kept is one JSON object:
+
+| The tool returned | Kept |
+| --- | --- |
+| a `ToolResult` with `structured_content` | `structured_content` |
+| a content-and-artifact pair whose artifact is a dict | the artifact |
+| a pair whose artifact is a list, a number or a string | `{"result": <the artifact>}`, as MCP's own SDK wraps one |
+| an MCP tool, marked by LangChain with `metadata["mcp"]` | the artifact's `structured_content`, the server's `structuredContent`; any other key LangChain puts beside it is left out |
+| a pair whose artifact JSON cannot write, a `set` or a `Document` | nothing: the call succeeds and a `structured_content_dropped` warning says so |
+
+Only the tools you offer keep data: a built-in tool's artifact, such as the exit code
+deepagents puts on `execute`'s, is not kept. A failed call keeps nothing. Nothing caps
+the file's size; `KINGFISHER_SESSION_MAX_BYTES` caps the session's.
+
+The data file lives and goes with its text: `KINGFISHER_KEEP_RESULTS_ROUNDS` expires
+both, a rewind moves both out of the agent's reach and back, and a turn that dies before
+writing its ledger loses both. A result's text is saved with its text pieces a line each,
+not run together as LangChain's `.text` runs them.
+
+A call from `eval`'s code, or inside a compiled subagent, keeps no data yet, as it gets
+no row of its own.
 
 Three kinds of file are not shown as returned, from any tool. Each reaches the model
 as a line saying what it was instead, and the rest of the result is kept; the call

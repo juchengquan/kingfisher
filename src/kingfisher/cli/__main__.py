@@ -74,7 +74,7 @@ ENV_FILE = ".env"
 
 def _add_fetching(
     sub: Any, verb: str, summary: str, description: str, what: tuple[str, str]
-) -> None:
+) -> Any:
     """A verb that reads one thing a session holds, by the name a run gave it."""
     fetching = sub.add_parser(
         verb,
@@ -85,6 +85,7 @@ def _add_fetching(
     fetching.add_argument("--session", metavar="ID", required=True, help="the session")
     fetching.add_argument(what[0], help=what[1])
     fetching.add_argument("--out", metavar="PATH", help="write it here instead")
+    return fetching
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -386,10 +387,16 @@ def build_parser() -> argparse.ArgumentParser:
             "Fetches what one tool call returned, by the id the run's ledger gave\n"
             "it -- `A-0002`. From its file where it has one, else from the\n"
             "session's conversation, which holds a result until it is filed.\n"
+            "With --structured, the structured data the tool returned beside the\n"
+            "text instead, as JSON.\n"
             "\n"
             "Without --out the text goes to standard output, to pipe or redirect."
         ),
         ("id", "the result, as the ledger names it"),
+    ).add_argument(
+        "--structured",
+        action="store_true",
+        help="fetch the structured data the tool returned, not its text",
     )
     holding = sub.add_parser(
         "sessions",
@@ -1127,8 +1134,13 @@ def _artifact(args: argparse.Namespace) -> int:
 
 
 def _result(args: argparse.Namespace) -> int:
-    """Fetch one tool result's text, to a file or to standard output."""
-    text = _opened(_configured(config_from_env()), args.session).result(args.id)
+    """Fetch one tool result's text, or its structured data, to a file or to standard
+    output."""
+    session = _opened(_configured(config_from_env()), args.session)
+    if args.structured:
+        text = json.dumps(session.structured(args.id), ensure_ascii=False, indent=2) + "\n"
+    else:
+        text = session.result(args.id)
     if args.out is None:
         sys.stdout.write(text)
         sys.stdout.flush()

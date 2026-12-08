@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -14,11 +15,21 @@ from langchain_core.messages import ToolMessage
 
 from kingfisher.core.access import Audience, jointly, listed, stated, unlisted
 from kingfisher.core.agent.prompting import FILE_TOOLS, WRITE_TODOS
+from kingfisher.core.agent.tool_results import structured_part
 from kingfisher.core.definitions.subagents import INTERPRETER_TOOL, TASK_TOOL
 from kingfisher.core.logged import warn
 from kingfisher.core.result import MAIN, WORKING, LedgerEntry, Listed
 
-from .result_rows import arguments, filed_at, stamp, summary, unfiled
+from .result_rows import (
+    arguments,
+    data_line,
+    filed_at,
+    stamp,
+    structured_at,
+    summary,
+    text_of,
+    unfiled,
+)
 from .results import answer_in, answered
 
 if TYPE_CHECKING:
@@ -168,9 +179,10 @@ class RecorderMiddleware(AgentMiddleware):
     """Record each successful tool result and end what the model is handed with its id.
 
     A result is filed only where the conversation will not hold it whole: at once where
-    it is too long to show, and when its run ends for a subagent's, whose conversation
-    goes then. The rest are filed as they leave the conversation, by clearing or at the
-    turn's end.
+    it is too long to show or its text pieces would be run together, and when its run
+    ends for a subagent's, whose conversation goes then. The rest are filed as they leave
+    the conversation, by clearing or at the turn's end. Structured data, which the
+    conversation never holds, is saved at once.
 
     Ahead of the guards in what `standing_middleware` returns, `GuardedCallsMiddleware` among
     them, so it records the arguments the model wrote rather than the host paths they
@@ -194,6 +206,10 @@ class RecorderMiddleware(AgentMiddleware):
         #: Where a result is written: this layout's `/records/tool_results/`, which the
         #: backend reaches through the records' route.
         self._tool_results_route = tool_results_route
+        #: The graph's offered tools, the only ones whose structured data is kept:
+        #: deepagents' `execute` carries its exit code as an artifact on every command.
+        #: Set by `standing_middleware`, where the graph's tools are known.
+        self.offered: frozenset[str] = frozenset()
 
     def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         number = self._reserved(request)
@@ -208,13 +224,13 @@ class RecorderMiddleware(AgentMiddleware):
         if (
             number is None
             or answer is None
-            or (made := self._recorded(request.tool_call, answer, number)) is None
+            or (made := self._recorded(request, answer, number)) is None
         ):
             return result
-        entry, content, text = made
-        if entry.path is not None:
-            entry = self._unkept(entry, self._uploaded([(entry.id, entry.path, content)]))
-        return _stamped(result, answer, entry.id, _shown(answer, entry, text))
+        entry, wanted, text = made
+        if wanted:
+            entry = self._unkept(entry, wanted, self._uploaded(wanted))
+        return _stamped(result, answer, entry, _shown(answer, entry, text))
 
     async def awrap_tool_call(
         self, request: Any, handler: Callable[[Any], Awaitable[Any]]
@@ -230,15 +246,13 @@ class RecorderMiddleware(AgentMiddleware):
         if (
             number is None
             or answer is None
-            or (made := self._recorded(request.tool_call, answer, number)) is None
+            or (made := self._recorded(request, answer, number)) is None
         ):
             return result
-        entry, content, text = made
-        if entry.path is not None:
-            entry = self._unkept(
-                entry, await self._auploaded([(entry.id, entry.path, content)])
-            )
-        return _stamped(result, answer, entry.id, _shown(answer, entry, text))
+        entry, wanted, text = made
+        if wanted:
+            entry = self._unkept(entry, wanted, await self._auploaded(wanted))
+        return _stamped(result, answer, entry, _shown(answer, entry, text))
 
     def _uploaded(self, wanted: Sequence[Filing]) -> Any:
         """What the backend answered a save of `wanted`, or what it raised."""
@@ -269,15 +283,16 @@ class RecorderMiddleware(AgentMiddleware):
         return self._ledger.reserve(str(call.get("id") or ""), batch, message=message)
 
     def _recorded(
-        self, call: Mapping[str, Any], answer: ToolMessage, number: str
-    ) -> tuple[LedgerEntry, bytes, str] | None:
-        """The entry for one call, the bytes its file holds and the result as text, or
+        self, request: Any, answer: ToolMessage, number: str
+    ) -> tuple[LedgerEntry, list[Filing], str] | None:
+        """The entry for one call, what to save of it now and the result as text, or
         `None` to record nothing."""
+        call = request.tool_call
         tool = str(call.get("name") or "")
         # A failed call has nothing worth finding again, and the conversation shows it.
         if answer.status == "error":
             return None
-        text = str(answer.text)
+        text = text_of(answer.content)
         # The text alone: an attachment the result carried is said in the summary instead.
         content = text.encode("utf-8")
         call_id = str(call.get("id") or "")
@@ -285,6 +300,10 @@ class RecorderMiddleware(AgentMiddleware):
         args = arguments(call.get("args") or {})
         access = self._access(tool, run or call_id)
         path = filed_at(self._tool_results_route, number, tool, content)
+        # Saved as the call returns, whatever the text's length, so the model can read it
+        # in this turn: the conversation never holds it, to file it from later.
+        data = structured_part(request.tool, answer) if tool in self.offered else None
+        held = None if data is None else _as_json(data)
         entry = LedgerEntry(
             id=number,
             turn=self._ledger.turn,
@@ -296,14 +315,24 @@ class RecorderMiddleware(AgentMiddleware):
             access=access,
             size=len(content),
             # Named now only where it is filed now: shown as a preview, the whole of it is
-            # what the preview's last line sends the model to.
-            path=path if len(text) > PREVIEW_ABOVE else None,
+            # what the preview's last line sends the model to. Filed now too where the
+            # conversation, which runs text blocks together, could not file it later.
+            path=path if len(text) > PREVIEW_ABOVE or text != answer.text else None,
             summary=summary(tool, args, text, answer.content_blocks),
+            structured_path=None
+            if held is None
+            else structured_at(self._tool_results_route, number, tool),
+            structured_size=None if held is None else len(held),
         )
         self._ledger.add(entry)
         if entry.path is None and run is not None:
             self._ledger.hold(entry, path, content)
-        return entry, content, text
+        wanted: list[Filing] = []
+        if entry.path is not None:
+            wanted.append((entry.id, entry.path, content))
+        if entry.structured_path is not None and held is not None:
+            wanted.append((entry.id, entry.structured_path, held))
+        return entry, wanted, text
 
     def _access(self, tool: str, inside: str) -> Listed | None:
         """The audience this result was produced under, as a row holds it.
@@ -323,30 +352,41 @@ class RecorderMiddleware(AgentMiddleware):
         if self._audiences is not None:
             self._ledger.ran(run, listed(self._audiences.offered(tool)))
 
-    def _unkept(self, entry: LedgerEntry, answers: Any) -> LedgerEntry:
-        """The entry with its path taken off if the backend would not keep its file.
+    def _unkept(
+        self, entry: LedgerEntry, wanted: Sequence[Filing], answers: Any
+    ) -> LedgerEntry:
+        """The entry with each path taken off whose file the backend would not keep.
 
         Reported on the row and in the log, never raised: the tool has run, and a failed
         call here is one the model may make again, running the tool twice. Handed back
-        because the preview reads it: one built from the entry as it was named a file
-        that was never written.
+        because the preview and the last line read it: built from the entry as it was,
+        they would name a file that was never written.
         """
-        if isinstance(answers, Exception):
-            why = unfiled(answers)
-        elif answers and answers[0].error:
-            why = unfiled(answers[0])
-        else:
-            return entry
-        warn(
-            "result_not_kept",
-            f"the result of {entry.tool} {entry.id} was not kept at {entry.path}: {why}",
-            tool=entry.tool,
-            call=entry.call,
-            result=entry.id,
-            path=entry.path,
-            reason=why,
-        )
-        return self._ledger.unkept(entry)
+        for at, (_, path, _) in enumerate(wanted):
+            if isinstance(answers, Exception):
+                why = unfiled(answers)
+            elif at < len(answers) and answers[at].error:
+                why = unfiled(answers[at])
+            else:
+                continue
+            data = path == entry.structured_path
+            warn(
+                "structured_content_not_kept" if data else "result_not_kept",
+                f"the {'structured data' if data else 'result'} of {entry.tool} {entry.id} "
+                f"was not kept at {path}: {why}",
+                tool=entry.tool,
+                call=entry.call,
+                result=entry.id,
+                path=path,
+                reason=why,
+            )
+            entry = self._ledger.unkept(entry, structured=data)
+        return entry
+
+
+def _as_json(data: dict[str, Any]) -> bytes:
+    # Indented: the model reads it with `read_file`, a range of lines at a time.
+    return json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
 
 
 def _preview(text: str, last: str) -> str:
@@ -425,15 +465,19 @@ def _shown(answer: ToolMessage, entry: LedgerEntry, text: str) -> Any | None:
     ]
 
 
-def _stamped(result: Any, answer: ToolMessage, number: str, shown: Any | None = None) -> Any:
-    """The result with its id as a last line, in what the model is handed.
+def _stamped(
+    result: Any, answer: ToolMessage, entry: LedgerEntry, shown: Any | None = None
+) -> Any:
+    """The result with its id as a last line, in what the model is handed, and above it
+    the file its structured data is saved in, which the conversation never shows.
 
     Copied, not changed in place: a tool may hand back a message it still holds. A list of
     blocks gains one starting on a new line, because the turn log and `.text` join blocks
     with nothing between them. `shown` stands in for the content where the whole of it is
     too long to show; `answer` stays the one found by identity either way.
     """
-    mark = stamp(number)
+    data = "" if entry.structured_path is None else data_line(entry.structured_path)
+    mark = f"{data}{stamp(entry.id)}"
     content = answer.content if shown is None else shown
     marked = answer.model_copy(
         update={
