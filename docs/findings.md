@@ -99,6 +99,18 @@ wrong.*
   ordered deliberately.
 - **No `<think>` output on either surface**, even for a genuine reasoning prompt --
   82 and 57 chunks of step-by-step, zero `<think>`.
+- **A streamed thinking chunk holds one block, which `content_blocks` reads only because
+  the chunk names its provider.** With thinking on, `ChatAnthropic` streams each
+  `thinking_delta` as a chunk whose content is one `thinking` block, with
+  `response_metadata["model_provider"]` `anthropic` on every chunk; without that key
+  `content_blocks` calls the block `non_standard`, with it `reasoning`. A
+  `signature_delta` is a chunk of its own, a `thinking` block with `thinking: ""` and the
+  signature, and `redacted_thinking` arrives whole in one chunk, `non_standard`. No chunk
+  held thinking and text together, and `.text` is `""` on every thinking chunk. Measured
+  on MiniMax-M3.1-Flash's Anthropic endpoint, a real call of 43 chunks, and on Anthropic's
+  documented extended-thinking stream served locally through the SDK, since the Anthropic
+  API itself refused the call for credit: the two gave the same shapes.
+  *(2026-12-08, langchain-anthropic 1.7.6, langchain-core 1.8.0, anthropic 0.122.0.)*
 - **A reply's thinking is sent back by package, not by vendor.** Building a request,
   `ChatAnthropic` keeps a `thinking` block from any reply whose
   `response_metadata["model_provider"]` is `anthropic` and skips a `reasoning` block from

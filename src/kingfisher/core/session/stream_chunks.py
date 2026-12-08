@@ -13,7 +13,15 @@ from langgraph.types import StreamMode
 from kingfisher.core.definitions.subagents import TASK_TOOL
 from kingfisher.core.result import RunEvent
 
-from .runtime import SUBAGENT_TYPE_ARG, SUMMARISER, TOOLS_NODE, cut_off, tool_calls, usage_of
+from .runtime import (
+    SUBAGENT_TYPE_ARG,
+    SUMMARISER,
+    TOOLS_NODE,
+    cut_off,
+    reasoning_pieces,
+    tool_calls,
+    usage_of,
+)
 
 #: What langgraph raises out of `stream` when a turn uses up `recursion_limit`.
 OutOfSteps = GraphRecursionError
@@ -220,20 +228,23 @@ class SeenMessages:
         return getattr(message, "id", None) in known
 
 
-def _token_event(chunk: Any) -> RunEvent | None:
-    """One `messages` chunk into a token event, or nothing."""
+def _token_events(chunk: Any) -> Iterator[RunEvent]:
+    """One `messages` chunk into its `reasoning` and `token` events, either or none."""
     if not isinstance(chunk, tuple) or len(chunk) != TOKEN_CHUNK_PARTS:
-        return None
+        return
     message, metadata = chunk
     # The summariser calls its model inside the model node, so only the tag it sets
     # tells its tokens from the answer's.
     if isinstance(metadata, Mapping) and metadata.get("lc_source") == SUMMARISER:
-        return None
+        return
     # Not the base `AIMessage`, which would admit the tool results this exists to exclude.
     if not isinstance(message, AIMessageChunk):
-        return None
-    text = message.text
-    return RunEvent(kind="token", text=text) if text else None
+        return
+    # Thinking first, as a reply orders its blocks; a streamed chunk holds one anyway.
+    if thought := "\n\n".join(reasoning_pieces(message)):
+        yield RunEvent(kind="reasoning", text=thought)
+    if text := message.text:
+        yield RunEvent(kind="token", text=text)
 
 
 def _dispatch_event(
@@ -303,7 +314,7 @@ def events_in(  # noqa: PLR0912, PLR0913 -- a branch per mode, and what the stre
             named = subagent_names.name(namespace, chunk[1])
             delegations.dispatched(namespace, chunk[1])
             within = delegations.within(namespace)
-        if (event := _token_event(chunk)) is not None:
+        for event in _token_events(chunk):
             yield replace(event, agent=named, delegations=within)
         return
     if mode != "updates":

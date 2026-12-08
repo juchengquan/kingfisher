@@ -89,23 +89,28 @@ def _role(raw: Any) -> Role | None:
 
 
 def _reasoning(raw: Any) -> str:
-    """A reply's reasoning as langchain's standard blocks read it, whichever provider wrote
-    it, each block apart from the next by a blank line."""
+    """A reply's reasoning, each block apart from the next by a blank line."""
+    return "\n\n".join(said for said in reasoning_pieces(raw) if said.strip())
+
+
+def reasoning_pieces(raw: Any) -> tuple[str, ...]:
+    """A reply's or a streamed chunk's reasoning, block by block, as langchain's standard
+    blocks read it whichever provider wrote it."""
     if not isinstance(raw, AIMessage):
-        return ""
+        return ()
     try:
         blocks = raw.content_blocks
     except (AttributeError, KeyError, TypeError, ValueError):
-        # A provider block langchain cannot read costs the line its reasoning, not the turn
-        # its log.
-        return ""
-    # Redacted thinking and an encrypted reasoning item carry no text, and are left out.
-    return "\n\n".join(
+        # A provider block langchain cannot read costs its reasoning, not the turn.
+        return ()
+    # Redacted thinking, a signature and an encrypted reasoning item carry no text, and are
+    # left out. Whitespace alone is kept: streamed, it is the space between two words.
+    return tuple(
         said
         for block in blocks
         if block.get("type") == "reasoning"
         and isinstance(said := block.get("reasoning"), str)
-        and said.strip()
+        and said
     )
 
 

@@ -390,7 +390,9 @@ agent's say, leaves the pause to be answered.
 `from kingfisher import KINDS, STOP_REASONS` is every kind of event `stream()`
 yields and every reason a turn stops for. Each grows, so treat a value you do not
 know as one to ignore, and ask `RunResult.completed` whether the agent finished
-rather than comparing reasons.
+rather than comparing reasons. `reasoning` is one that grew: a model's thinking as it
+streams, never part of the answer the `token`s spell out, which an app that ignores
+it goes on showing as before.
 
 From a terminal that is `kingfisher decide`:
 

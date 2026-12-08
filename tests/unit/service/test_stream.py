@@ -8,7 +8,7 @@ from kingfisher.core.request import Request
 from kingfisher.core.run import stream
 from kingfisher.plugins import LocalSessions
 from tests.conftest import start
-from tests.unit.stand_ins import StubAgent
+from tests.unit.stand_ins import StubAgent, anthropic_chunk, thinking
 
 
 def _agent_with_a_tool_call() -> StubAgent:
@@ -268,7 +268,6 @@ def test_prose_arrives_as_token_fragments(cfg):
     tokens = [e for e in _events(cfg, agent) if e.kind == "token"]
 
     assert [t.text for t in tokens] == ["7 to", " seven.txt"]
-    assert all(t.channel == "answer" for t in tokens)
 
 
 def test_a_token_renders_as_its_bare_text(cfg):
@@ -327,6 +326,63 @@ def test_the_summarizer_is_not_streamed_as_the_answer(cfg):
     tokens = [e for e in _events(cfg, agent) if e.kind == "token"]
 
     assert [t.text for t in tokens] == ["42"]
+
+
+def _said(events):
+    return [(e.kind, e.text) for e in events if e.kind in ("reasoning", "token")]
+
+
+def test_a_models_thinking_streams_as_reasoning(cfg):
+    """A thinking piece's `.text` is `""`, so thinking was never streamed, and as a `token`
+    it would have been spliced into the answer."""
+    agent = StubAgent(
+        "6",
+        tokens=[
+            (anthropic_chunk(thinking("Count the r's.")), {"langgraph_node": "model"}),
+            (anthropic_chunk({"type": "text", "text": "6", "index": 1}), {}),
+        ],
+    )
+
+    assert _said(_events(cfg, agent)) == [("reasoning", "Count the r's."), ("token", "6")]
+
+
+def test_a_chunk_holding_thinking_and_text_streams_both_in_order(cfg):
+    """A chunk holding both streamed only its text."""
+    chunk = anthropic_chunk(thinking("Six, then."), {"type": "text", "text": "6", "index": 1})
+    agent = StubAgent("6", tokens=[(chunk, {})])
+
+    assert _said(_events(cfg, agent)) == [("reasoning", "Six, then."), ("token", "6")]
+
+
+def test_thinking_with_no_text_makes_no_event(cfg):
+    """A signature or a redacted piece would stream an empty `reasoning`, and the command a
+    `[main · thinking]` tag with nothing under it, once per signature."""
+    agent = StubAgent(
+        "6",
+        tokens=[
+            (anthropic_chunk({"type": "thinking", "thinking": "", "signature": "Eq", "index": 0}),
+             {}),
+            (anthropic_chunk({"type": "redacted_thinking", "data": "Em", "index": 1}), {}),
+            # The control: a piece with text beside them still streams.
+            (anthropic_chunk(thinking("Six.")), {}),
+        ],
+    )
+
+    assert _said(_events(cfg, agent)) == [("reasoning", "Six.")]
+
+
+def test_the_summarisers_thinking_is_not_streamed(cfg):
+    """The summariser's model call runs inside the model node, so its thinking would stream
+    as the agent's."""
+    agent = StubAgent(
+        "6",
+        tokens=[
+            (anthropic_chunk(thinking("What to keep.")), {"lc_source": "summarization"}),
+            (anthropic_chunk(thinking("Count the r's.")), {}),
+        ],
+    )
+
+    assert _said(_events(cfg, agent)) == [("reasoning", "Count the r's.")]
 
 
 def test_the_adapter_owns_the_stream_modes(cfg):

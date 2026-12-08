@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 #: The kinds that arrive while the graph streams. Any other means it has stopped, and a
 #: delegation still open will say nothing more.
-STREAMED = frozenset({"token", "model_call", "tool_result", "delegation_start"})
+STREAMED = frozenset({"token", "reasoning", "model_call", "tool_result", "delegation_start"})
 
 #: Who spoke last, after a block: whoever speaks next is named, the caller's agent too.
 _UNSAID = object()
@@ -23,21 +23,23 @@ _UNSAID = object()
 class _Voice:
     """Where prose and lines go, in order: the terminal, or a delegation's block."""
 
-    def __init__(self, out: TextIO, speaker: object = None) -> None:
+    def __init__(self, out: TextIO, speaker: object = (None, False)) -> None:
         self._out = out
+        #: Who spoke last, and whether it was their thinking.
         self._speaker = speaker
         self._owed = False
 
-    def prose(self, agent: str | None, text: str) -> None:
+    def prose(self, agent: str | None, text: str, *, thinking: bool = False) -> None:
         """One fragment, tagged at the seam where the speaker changes.
 
         At the seam, because chunks split mid-word and there is no line to tag; untagged,
-        a subagent's answer and the caller's read as one.
+        a subagent's answer and the caller's read as one, and thinking reads as the answer.
         """
-        if agent != self._speaker:
+        if (agent, thinking) != self._speaker:
             self.settle()
-            self._speaker = agent
-            print(f"[{agent or 'main'}]", file=self._out, flush=True)
+            self._speaker = (agent, thinking)
+            said = " · thinking" if thinking else ""
+            print(f"[{agent or 'main'}{said}]", file=self._out, flush=True)
         self._out.write(text)
         self._out.flush()
         self._owed = True
@@ -67,7 +69,7 @@ class _Block(_Voice):
     def __init__(self, start: RunEvent) -> None:
         self._kept = io.StringIO()
         # The header names the speaker, so its first prose needs no tag of its own.
-        super().__init__(self._kept, speaker=start.agent)
+        super().__init__(self._kept, speaker=(start.agent, False))
         self.line(str(start))
 
     def text(self) -> str:
@@ -116,9 +118,10 @@ class Progress:
         if event.kind not in STREAMED:
             self._unfinished()
         voice = self._voice_for(event.delegations)
-        if event.kind == "token":
-            voice.prose(event.agent, event.text)
-            if event.agent is None:
+        if event.kind in ("token", "reasoning"):
+            voice.prose(event.agent, event.text, thinking=event.kind == "reasoning")
+            # Thinking is never the answer, though on one stream it reaches the same place.
+            if event.kind == "token" and event.agent is None:
                 self._answered = True
             return None
         # On one stream, printed only if none of it streamed: a model that does not stream

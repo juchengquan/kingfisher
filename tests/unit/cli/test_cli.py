@@ -664,6 +664,25 @@ def test_a_subagents_prose_is_progress_rather_than_answer(cfg, monkeypatch, caps
     assert "theirs" in shown.err
 
 
+def test_thinking_is_shown_tagged_on_stderr_and_never_on_stdout(cfg, monkeypatch, capsys):
+    """`> answer.md` would have kept the model's thinking, and a reader of stderr could not
+    tell it from the answer."""
+    from kingfisher import RunEvent
+
+    _ran(monkeypatch, [RunEvent(kind="reasoning", text="Count them."),
+                       RunEvent(kind="token", text="mine"),
+                       RunEvent(kind="reasoning", text="Check.", agent="reviewer"),
+                       _finished()], cfg)
+
+    main(["run", "t", "--agent", "assistant"])
+
+    shown = capsys.readouterr()
+    assert shown.out == "42"
+    assert "[main · thinking]\nCount them.\n[main]\nmine\n[reviewer · thinking]\nCheck.\n" in (
+        shown.err
+    )
+
+
 @pytest.mark.parametrize("task", ["", "   "], ids=["empty", "spaces"])
 def test_an_empty_task_is_refused_before_anything_runs(task, capsys):
     """`kingfisher run ''` died on the library's `ValueError` with a traceback and exit 1,

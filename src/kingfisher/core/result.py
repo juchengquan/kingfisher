@@ -332,6 +332,8 @@ KINDS: tuple[str, ...] = (
     "model_call",
     "tool_result",
     "token",
+    # A model's thinking, as it comes, with a `token`'s fields; never part of the answer.
+    "reasoning",
     # A subagent began answering a `task` call; sent again for each one a resumed turn
     # re-enters. The `tool_result` answering that call ends it.
     "delegation_start",
@@ -363,9 +365,6 @@ class RunEvent:
     #: Index-aligned with `tools`, kept apart because `tools` is already a published shape.
     args: tuple[Mapping[str, Any], ...] = ()
     usage: Mapping[str, int] = field(default_factory=dict)
-    #: Which stream a `token` belongs to: `answer`, or `reasoning` for a provider that
-    #: separates them. Nothing emits `reasoning` yet; this keeps it from being a new kind.
-    channel: str = "answer"
     #: Which subagent produced this, or `None` for the agent the caller asked: a
     #: subagent's prose arrives on the same stream as the caller's, as the same type.
     agent: str | None = None
@@ -394,7 +393,7 @@ class RunEvent:
         return f"{kind}:{self.agent}" if self.agent else kind
 
     def __str__(self) -> str:  # noqa: PLR0911 -- one branch per kind; fewer would nest more
-        if self.kind == "token":
+        if self.kind in ("token", "reasoning"):
             # A fragment split mid-word, so untagged even for a subagent, and not passed
             # through `_flatten`, which would flatten the markdown being written.
             return self.text

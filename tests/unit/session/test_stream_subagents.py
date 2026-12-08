@@ -7,6 +7,7 @@ from dataclasses import replace
 from deepagents import create_deep_agent
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGenerationChunk
 
 from kingfisher import Kingfisher
 from kingfisher.core.request import Request
@@ -17,7 +18,7 @@ from kingfisher.plugins.sessions.backend import backend_at
 from tests.conftest import FakeGraph, FakeToolCallingModel, an_agent, start
 from tests.unit.conftest import define_each
 from tests.unit.scripted import Scripted
-from tests.unit.stand_ins import StubAgent
+from tests.unit.stand_ins import StubAgent, anthropic_chunk, thinking
 
 
 class StreamingFake(GenericFakeChatModel):
@@ -27,7 +28,18 @@ class StreamingFake(GenericFakeChatModel):
         return self
 
 
-def _two_level(cfg, session_dir):
+class Thinks(StreamingFake):
+    """Streams a thought and then its prose, as Anthropic's format does."""
+
+    def _stream(self, *args, **kwargs):
+        del args, kwargs
+        yield ChatGenerationChunk(message=anthropic_chunk(thinking("SUBAGENT THOUGHT")))
+        yield ChatGenerationChunk(
+            message=anthropic_chunk({"type": "text", "text": "SUBAGENT PROSE", "index": 1})
+        )
+
+
+def _two_level(cfg, session_dir, subagent_model=None):
     """A real agent that delegates once, driven by scripted models."""
     return create_deep_agent(
         model=FakeToolCallingModel(
@@ -51,7 +63,8 @@ def _two_level(cfg, session_dir):
                 "name": "reviewer",
                 "description": "A subagent.",
                 "system_prompt": "You check things.",
-                "model": StreamingFake(messages=iter([AIMessage(content="SUBAGENT PROSE")])),
+                "model": subagent_model
+                or StreamingFake(messages=iter([AIMessage(content="SUBAGENT PROSE")])),
                 "tools": [],
             }
         ],
@@ -182,6 +195,23 @@ def test_a_model_that_does_not_stream_still_says_what_it_wrote(scripted):
     assert not [e for e in events if e.kind == "token"], "the control: nothing streamed"
     said = [(e.agent, e.text) for e in events if e.kind == "model_call"]
     assert said == [(None, "handing it over"), ("reviewer", "the review"), (None, "done")]
+
+
+def test_a_subagents_thinking_is_tagged_as_its_prose_is(cfg, session_dir):
+    """A subagent's thinking untagged would read as the caller's own, and the command would
+    show it outside the delegation's block."""
+    start(cfg, "s")
+    graph = _two_level(cfg, session_dir, Thinks(messages=iter([])))
+
+    events = list(stream(Request("go", session_id="s"), cfg=cfg, graph=graph,
+                         sessions=LocalSessions()))
+
+    said = [(e.kind, e.text, e.agent, e.delegations) for e in events
+            if e.kind in ("reasoning", "token")]
+    assert said == [
+        ("reasoning", "SUBAGENT THOUGHT", "reviewer", ("p1",)),
+        ("token", "SUBAGENT PROSE", "reviewer", ("p1",)),
+    ]
 
 
 # -- and is distinguishable -----------------------------------------------
