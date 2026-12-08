@@ -1030,6 +1030,24 @@ tool would also have kept anything from running twice, but kingfisher copies the
 gates into every subagent, so one written with `["*"]` would lose fan-out from code for
 work that never needs approval. *(2026-10-29, #1151.)*
 
+**A program reaches a tool by its own name as well as by the camelCase one -- a
+workaround.** langchain-quickjs names every `tools.*` function in camelCase, with no
+parameter to change it, and models call the name the tool is offered under: twelve of
+twelve first programs measured failed on `tools.query_sales(...)` (`findings.md`). So
+`eval` runs a prelude kingfisher adds, a program of its own just before the model's,
+which makes `tools.query_sales(...)` the very function `tools.querySales(...)` is. The
+names are those of the list `tools.*` is built from, `interpreter.py`'s `ptc`, and the
+prelude adds one only where the camelCase name is a function at run time and the key is
+free: a tool out of `tools.*`, gated or `task`, is out under its own name too. Not
+enumerable, so `Object.keys(tools)` lists what the prompt shows, and the prompt says
+nothing of it. **Run before the program, not put in front of it**: the sandbox reprints
+a program one statement to a line, so any text in front moves every line an error names.
+Run inside the tool, the call, its row, the turn log and the run log's `input_chars` are
+the model's own. The cost is a second evaluation, 0.4ms, an `eval` call. A name whose
+camelCase is another tool's name gets no alias, since the sandbox keeps one of the two
+there. The clean fix is the library registering both names itself, and this goes when it
+does. *(2026-12-08, #1330.)*
+
 **The run-events record says the same, read off the callbacks rather than the stream.**
 Each model and tool event carries `agent` and `delegations` as the stream means them;
 each tool event, its end too, carries `tool` and `call`; and `model_call` carries

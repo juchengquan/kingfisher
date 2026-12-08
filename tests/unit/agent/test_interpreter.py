@@ -462,26 +462,28 @@ def test_a_write_from_code_is_refused_where_a_direct_one_is(
 @pytest.mark.parametrize(
     ("gated", "spelled"),
     # A built-in, which reaches the sandbox by name, and an offered tool, which
-    # reaches it as an object: two lists, and a gate has to empty both.
-    [("write_file", "writeFile"), ("peek", "peek")],
+    # reaches it as an object: two lists, and a gate has to empty both. And the built-in
+    # by its own name, which a program reaches through an alias of the camelCase one.
+    [("write_file", "writeFile"), ("peek", "peek"), ("write_file", "write_file")],
 )
 def test_a_gated_tool_is_out_of_reach_from_code(cfg, session_dir, gated, spelled):
     """Under `interrupt_on: [write_file]` a `tools.writeFile(...)` from `eval` wrote with no
-    pause: the gate reads the model's tool calls, and a call from code is never one.
+    pause: the gate reads the model's tool calls, and a call from code is never one. Nor
+    may the name the tool is offered under reach it, or so much as stand in `tools`.
     """
     wired = replace(cfg, interpreter_enabled=True)
     _with_code_tools(wired, session_dir)
     an_agent(wired, "gated", interrupt_on=f"[{gated}]", **EVERY_TOOL)
     an_agent(wired, "ungated", interrupt_on="[execute]", **EVERY_TOOL)
     agents = LocalAgentRepository(wired.catalogue_roots["agents"]).specs
-    program = f"(async () => typeof tools.{spelled})()"
+    program = f"(async () => typeof tools.{spelled} + ' ' + ('{spelled}' in tools))()"
 
     gated_answer, _ = _from_code(wired, session_dir, program, agent=agents["gated"])
     ungated_answer, _ = _from_code(wired, session_dir, program, agent=agents["ungated"])
 
-    assert "undefined" in gated_answer
+    assert "undefined false" in gated_answer
     # The control: without it this passes for a tool the request never granted.
-    assert "function" in ungated_answer
+    assert "function true" in ungated_answer
 
 
 def test_a_gate_on_task_takes_task_out_of_code_on_an_unrestricted_request(

@@ -281,6 +281,9 @@ res.content[0].text;              // "north: 3 sales"
 res.structuredContent.total;      // 3
 ```
 
+`querySales` is the name `eval`'s prompt shows; `tools.query_sales(...)`, the tool's own
+name, is the same function.
+
 Which tools hand it over is decided per tool, so the line `eval`'s prompt shows each tool
 with says what every call returns:
 
