@@ -137,7 +137,9 @@ def as_asked(text: str, args: Mapping[str, Any]) -> str:
         if named in echoed:
             return match.group(0)
         for one in asked:
-            if named != one and (named.endswith(one) or one.endswith(named)):
+            # `/` is a tail of nothing, and is what the composite makes of a route's own
+            # root: `ls /skills` failed as `Path '/': path_not_found`.
+            if named != one and (named.endswith(one) or one.endswith(named) or named == "/"):
                 return f"'{one}'"
         for up in above:
             if named != up and named.endswith(up):

@@ -3138,7 +3138,11 @@ quoted value equal to another argument is that argument echoed back: deepagents 
 `edit_file`'s missing `old_string`, and `/conf.sh` was rewritten into its file's path. So a
 shell message would not be rewritten either. Each folder the path runs through is matched
 too, as a tail only, for a failure about a parent; and a refusal of a host path is left as
-written, since it names the path to use.*
+written, since it names the path to use.* *Since 2026-12-08 a quoted `/` is the asked
+path too: the composite hands a route's own root to its backend as `/`, a tail of nothing,
+so `ls /skills` with no skills folder answered `Path '/': path_not_found` and MiniMax
+spent four calls on it. Fixed here rather than in `WorkspaceScopedBackend`, which knows
+its routes: this rule already reaches a deployment's own backend, which that would not.*
 
 **A scoped search asks the routes below the path as well.** The composite stops at the
 one route owning the path, so a search of `/skills` answered with the catalogue's skills

@@ -758,6 +758,16 @@ did not work. All of it langchain-core 1.5.5, langgraph 1.2.11, deepagents 0.7.6
   under it, so `ls('/x')` is allowed and comes back empty where `ls('/x/y')` is
   refused. Repeated slashes do not get past a rule: `//inputs/x.txt` matches
   `/inputs/**`.
+- **A routed call's error names the path as the route's backend saw it.** The composite
+  strips the route before asking its backend and hands the error back unchanged:
+  `ls /memory/sub` answers `Path '/sub': path_not_found`, and `read`, `edit`, `delete`
+  and `write` do the same with their own wording. A route's own root is stripped to `/`,
+  so `ls /skills` with no skills folder answers `Path '/': path_not_found`, though `ls /`
+  names `/skills/` -- the composite adds a row for every route, made or not.
+  `download_files` and `upload_files` put the asked path back and answer a code, and
+  `glob` and `grep` answer a missing or unreadable folder with no matches and no error.
+  `as_asked` rewrites what reaches the model; a deployment calling the backend itself
+  sees the route's spelling. *(2026-12-08, deepagents 0.7.32.)*
 - **The default backend routes on the leading slash.** `skills/x/SKILL.md` and
   `/skills/x/SKILL.md` validate to one path and are two files to the backend: the
   first misses the `/skills/` route and is looked for under the session.
