@@ -76,6 +76,9 @@ class Ledger:
         self._unrecorded: dict[str, list[Listed]] = {}
         #: A subagent's results not yet filed, by id, each with the run it belongs to.
         self._held: dict[str, tuple[str | None, str, bytes]] = {}
+        #: Each row's id as it was added, which is the order its data was saved in:
+        #: `_entries` is in id order, which is the order the calls started.
+        self._added: list[str] = []
 
     def reserve(self, call: str, batch: Sequence[str], *, message: str) -> str:
         """The id `call`'s result will have, numbering every call of `batch` with it.
@@ -109,6 +112,7 @@ class Ledger:
         """
         with self._lock:
             bisect.insort(self._entries, entry, key=_number)
+            self._added.append(entry.id)
 
     @property
     def reserved(self) -> str | None:
@@ -206,6 +210,19 @@ class Ledger:
             )
             unrecorded = tuple(self._unrecorded.get(run, ()))
         return (*self.earlier.runs.get(run, ()), *mine, *unrecorded)
+
+    def data_under(self, run: str) -> tuple[str, ...]:
+        """The data file of every result recorded under `run` that names one, in the
+        order they were saved: an earlier turn's first, for a subagent paused at a gate."""
+        with self._lock:
+            mine = {e.id: e for e in self._entries if e.run == run}
+            added = [mine[number] for number in self._added if number in mine]
+            earlier = self.earlier
+        before = [
+            e for group in (*earlier.all_exchanges, *earlier.all_unclosed) for e in group
+            if e.run == run
+        ]
+        return tuple(e.structured_path for e in (*before, *added) if e.structured_path)
 
     @property
     def entries(self) -> tuple[LedgerEntry, ...]:

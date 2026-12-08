@@ -265,7 +265,8 @@ class RecorderMiddleware(AgentMiddleware):
         entry, wanted, text = made
         if wanted:
             entry = self._unkept(entry, wanted, self._uploaded(wanted))
-        return _stamped(result, answer, entry, _shown(answer, entry, text))
+        ran = () if run is None else self._ledger.data_under(run)
+        return _stamped(result, answer, entry, _shown(answer, entry, text), ran)
 
     async def awrap_tool_call(
         self, request: Any, handler: Callable[[Any], Awaitable[Any]]
@@ -291,7 +292,8 @@ class RecorderMiddleware(AgentMiddleware):
         entry, wanted, text = made
         if wanted:
             entry = self._unkept(entry, wanted, await self._auploaded(wanted))
-        return _stamped(result, answer, entry, _shown(answer, entry, text))
+        ran = () if run is None else self._ledger.data_under(run)
+        return _stamped(result, answer, entry, _shown(answer, entry, text), ran)
 
     def _uploaded(self, wanted: Sequence[Filing]) -> Any:
         """What the backend answered a save of `wanted`, or what it raised."""
@@ -514,18 +516,22 @@ def _shown(answer: ToolMessage, entry: LedgerEntry, text: str) -> Any | None:
 
 
 def _stamped(
-    result: Any, answer: ToolMessage, entry: LedgerEntry, shown: Any | None = None
+    result: Any,
+    answer: ToolMessage,
+    entry: LedgerEntry,
+    shown: Any | None = None,
+    ran: Sequence[str] = (),
 ) -> Any:
     """The result with its id as a last line, in what the model is handed, and above it
-    the file its structured data is saved in, which the conversation never shows.
+    the file its structured data is saved in, which the conversation never shows, and
+    `ran`, those of the run a `task` or `eval` result answers for.
 
     Copied, not changed in place: a tool may hand back a message it still holds. A list of
     blocks gains one starting on a new line, because the turn log and `.text` join blocks
     with nothing between them. `shown` stands in for the content where the whole of it is
     too long to show; `answer` stays the one found by identity either way.
     """
-    data = "" if entry.structured_path is None else data_line(entry.structured_path)
-    mark = f"{data}{stamp(entry.id)}"
+    mark = f"{data_line(entry.structured_path, ran)}{stamp(entry.id)}"
     content = answer.content if shown is None else shown
     marked = answer.model_copy(
         update={
