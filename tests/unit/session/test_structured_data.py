@@ -17,7 +17,7 @@ import pytest
 from deepagents.backends.protocol import FileUploadResponse
 from langchain_core.messages import AIMessage, ToolMessage
 
-from kingfisher import Kingfisher, Request, ResultError
+from kingfisher import Capabilities, Kingfisher, Request, ResultError
 from kingfisher.core.layout import HARNESS, LEDGER_FILE, OFF_PATH_RESULTS, RECORDS, TOOL_RESULTS
 from kingfisher.core.result import LedgerEntry
 from kingfisher.core.session.ledger import Ledger
@@ -27,6 +27,7 @@ from tests.conftest import EVERY_TOOL, an_agent, read_record, start, subagents_d
 from tests.unit.scripted import Scripted
 
 TOOLS = '''
+import threading
 from typing import Annotated
 
 from langchain_core.messages import ToolMessage
@@ -79,7 +80,17 @@ def refused(region: str, call: Annotated[str, InjectedToolCallId]) -> ToolMessag
     )
 
 
-TOOLS = [sales, ranked, unwritable, remote, captioned, refused]
+#: Each call waits here for the one made beside it, so the two are running at once.
+MET = threading.Barrier(2, timeout=10)
+
+
+def met(region: str) -> ToolResult:
+    """Wait for the call made beside this one, then return that region's data."""
+    MET.wait()
+    return ToolResult(content=f"{region} met", structured_content={"region": region})
+
+
+TOOLS = [sales, ranked, unwritable, remote, captioned, refused, met]
 '''
 
 RESEARCHER = """name: researcher
@@ -89,18 +100,37 @@ system_prompt: |
   You research.
 """
 
+#: A subagent its definition builds, whose calls no recorder sees.
+SURVEYOR = '''SUBAGENTS = [
+    {
+        "name": "surveyor",
+        "description": "Surveys sales, from a graph it built itself.",
+        "tools": ["sales", "captioned", "met"],
+        "build": lambda model, tools: _graph(model, tools),
+    }
+]
+
+
+def _graph(model, tools):
+    from langchain.agents import create_agent
+
+    return create_agent(model, tools)
+'''
+
 DATA = {"region": "north", "total": 3}
 SAVED = "/records/tool_results/A-0001-sales.structured.json"
 
 
 @pytest.fixture
 def structured(scripted):
-    """Definitions with the tools above, `researcher`, an agent that consults it, and `s`."""
+    """Definitions with the tools above, `researcher`, `surveyor`, an agent that consults
+    them, and `s`."""
     tools_dir(scripted).mkdir(parents=True, exist_ok=True)
     (tools_dir(scripted) / "probe.py").write_text(TOOLS, encoding="utf-8")
     subagents_dir(scripted).mkdir(parents=True, exist_ok=True)
     (subagents_dir(scripted) / "researcher.yaml").write_text(RESEARCHER, encoding="utf-8")
-    an_agent(scripted, subagents="[researcher]", **EVERY_TOOL)
+    (subagents_dir(scripted) / "surveyor.py").write_text(SURVEYOR, encoding="utf-8")
+    an_agent(scripted, subagents="[researcher, surveyor]", **EVERY_TOOL)
     start(scripted, "s")
     return scripted
 
@@ -359,3 +389,133 @@ def test_a_rewind_moves_the_data_with_its_text(structured):
     assert _kept(structured) == ["A-0001-sales.structured.json"]
     assert sorted(one.name for one in hidden.iterdir()) == ["A-0002-sales.structured.json"]
     assert _session(structured).structured("A-0002") == DATA
+
+
+# -- the calls no row is written for ----------------------------------------------------
+
+#: Granted by name: a request granting nothing leaves `tools.*` off inside `eval`.
+PROGRAMMED = Capabilities(
+    builtin_tools=("eval", "task"),
+    tools=("sales", "ranked", "captioned", "met"),
+    subagents=("surveyor",),
+)
+
+
+def _programmed(cfg, *script: AIMessage):
+    Scripted.script.extend([*script, AIMessage("done")])
+    service = Kingfisher(replace(cfg, interpreter_enabled=True), sessions=LocalSessions())
+    return service.run(Request("go", agent="only", session_id="s", capabilities=PROGRAMMED))
+
+
+def _program(*calls: str) -> str:
+    """A program making `calls`, each a `tools.*` call's JS, one after the other."""
+    return "(async () => {" + "".join(f" await {one};" for one in calls) + " return 'ok'; })()"
+
+
+def _eval(at: str, *calls: str) -> tuple[str, dict[str, Any], str]:
+    return ("eval", {"code": _program(*calls)}, at)
+
+
+def _survey(at: str) -> tuple[str, dict[str, Any], str]:
+    return ("task", {"description": "survey", "subagent_type": "surveyor"}, at)
+
+
+def _ran(tool: str, region: str, data: dict[str, Any]) -> dict[str, Any]:
+    return {"tool": tool, "args": {"region": region}, "structured_content": data}
+
+
+def test_a_programs_data_is_saved_in_one_file_its_eval_row_names(structured):
+    """A program's calls get no row, so the data each returned was dropped on the bridge
+    and the agent, handed only what the program printed, could read none of it."""
+    saved = "/records/tool_results/A-0001-eval.structured.json"
+    result = _programmed(
+        structured,
+        _call(
+            _eval(
+                "e1",
+                "tools.sales({region: 'north'})",
+                "tools.captioned({region: 'north'})",
+                "tools.ranked({region: 'south'})",
+            )
+        ),
+    )
+
+    (entry,) = result.ledger
+    held = (_folder(structured) / "A-0001-eval.structured.json").read_bytes()
+    assert (entry.call, entry.structured_path, entry.structured_size) == ("e1", saved, len(held))
+    # An object, as every data file is, so a reader of any row's data reads one shape; the
+    # calls in the order they returned, and the call with no data adding nothing.
+    assert json.loads(held) == {
+        "calls": [
+            _ran("sales", "north", DATA),
+            _ran("ranked", "south", {"result": ["north", "south"]}),
+        ]
+    }
+    assert _handed("e1").text.endswith(f"structured data: {saved}\n[A-0001]")
+    assert _session(structured).structured("A-0001") == json.loads(held)
+
+
+def test_a_compiled_subagents_data_is_saved_in_one_file_its_task_row_names(structured):
+    """A compiled subagent's calls run through no recorder, so the data its tools
+    returned went nowhere the agent that handed it the work could read."""
+    result = _run(
+        structured,
+        _call(_survey("t1")),
+        _asking("sales", "s1"),
+        _call(("sales", {"region": "south"}, "s2")),
+        AIMessage("surveyed"),
+    )
+
+    (entry,) = result.ledger
+    assert (entry.call, entry.structured_path) == (
+        "t1",
+        "/records/tool_results/A-0001-task.structured.json",
+    )
+    assert _saved(structured, str(entry.structured_path)) == {
+        "calls": [
+            _ran("sales", "north", DATA),
+            _ran("sales", "south", {"region": "south", "total": 3}),
+        ]
+    }
+
+
+def test_a_program_and_a_subagent_running_at_once_keep_their_own_data(structured):
+    """Kept in one list for whichever call ran last, a program's data lands in a
+    subagent's file, or the other way round, and each row names what the other found.
+
+    Driven rather than arranged: each `met` call waits for the other, so the program and
+    the subagent are both running when either returns, on every run.
+    """
+    result = _programmed(
+        structured,
+        _call(_eval("e1", "tools.met({region: 'north'})"), _survey("t1")),
+        _call(("met", {"region": "south"}, "m1")),
+        AIMessage("surveyed"),
+    )
+
+    rows = {entry.call: entry for entry in result.ledger}
+    assert set(rows) == {"e1", "t1"}, "a call failed, so nothing overlapped"
+    assert _saved(structured, str(rows["e1"].structured_path)) == {
+        "calls": [_ran("met", "north", {"region": "north"})]
+    }
+    assert _saved(structured, str(rows["t1"].structured_path)) == {
+        "calls": [_ran("met", "south", {"region": "south"})]
+    }
+
+
+def test_no_file_is_saved_where_no_call_returned_data(structured):
+    """An empty list saved for every program and every subagent: a file, a data line and a
+    list entry each, for nothing to read."""
+    result = _programmed(
+        structured,
+        _call(_eval("e1", "tools.captioned({region: 'north'})")),
+        _call(_survey("t1")),
+        _asking("captioned", "s1"),
+        AIMessage("surveyed"),
+    )
+
+    assert [(e.call, e.structured_path, e.structured_size) for e in result.ledger] == [
+        ("e1", None, None),
+        ("t1", None, None),
+    ]
+    assert _kept(structured) == []

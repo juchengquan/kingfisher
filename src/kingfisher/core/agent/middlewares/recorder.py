@@ -54,6 +54,22 @@ def ran(tool: str) -> None:
     if (note := _RAN.get()) is not None:
         note(tool)
 
+
+#: The structured data of the calls under the innermost `eval` or `task` call a recorder
+#: saw, in the order they returned: a program's, or a compiled subagent's, none of which
+#: has a row to name a file of its own. Set around every such call, not only the one that
+#: names the run, so an inner program's data goes on its own row.
+_KEPT: ContextVar[list[dict[str, Any]] | None] = ContextVar("kingfisher_run_data", default=None)
+
+
+def keep(tool: str, args: Mapping[str, Any], data: dict[str, Any]) -> None:
+    """Keep the data `tool` returned, called with `args`, for the call it runs under."""
+    if (kept := _KEPT.get()) is not None:
+        # Through JSON now, so a value parsing made of an argument cannot fail the save.
+        written = json.loads(json.dumps(dict(args), ensure_ascii=False, default=str))
+        kept.append({"tool": tool, "args": written, "structured_content": data})
+
+
 #: The id the tool call running here will be recorded under, taken before it runs, or
 #: `None` where it will not be. Set around every call a recorder sees, unrecorded ones
 #: too, so a subagent's file tool is not read as the `task` call it runs inside.
@@ -143,6 +159,21 @@ def _running(
 
 
 @contextmanager
+def _keeping(call: Mapping[str, Any]) -> Iterator[list[dict[str, Any]]]:
+    """A list of its own for the data of what a `task` or `eval` call runs; any other
+    call's is never read."""
+    if call.get("name") not in RUNS:
+        yield []
+        return
+    kept: list[dict[str, Any]] = []
+    token = _KEPT.set(kept)
+    try:
+        yield kept
+    finally:
+        _KEPT.reset(token)
+
+
+@contextmanager
 def _numbered(number: str | None) -> Iterator[None]:
     token = RESULT_ID.set(number)
     try:
@@ -213,7 +244,11 @@ class RecorderMiddleware(AgentMiddleware):
 
     def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         number = self._reserved(request)
-        with _running(request.tool_call, self._ran) as run, _numbered(number):
+        with (
+            _running(request.tool_call, self._ran) as run,
+            _numbered(number),
+            _keeping(request.tool_call) as kept,
+        ):
             try:
                 result = handler(request)
             finally:
@@ -224,7 +259,7 @@ class RecorderMiddleware(AgentMiddleware):
         if (
             number is None
             or answer is None
-            or (made := self._recorded(request, answer, number)) is None
+            or (made := self._recorded(request, answer, number, kept)) is None
         ):
             return result
         entry, wanted, text = made
@@ -236,7 +271,11 @@ class RecorderMiddleware(AgentMiddleware):
         self, request: Any, handler: Callable[[Any], Awaitable[Any]]
     ) -> Any:
         number = self._reserved(request)
-        with _running(request.tool_call, self._ran) as run, _numbered(number):
+        with (
+            _running(request.tool_call, self._ran) as run,
+            _numbered(number),
+            _keeping(request.tool_call) as kept,
+        ):
             try:
                 result = await handler(request)
             finally:
@@ -246,7 +285,7 @@ class RecorderMiddleware(AgentMiddleware):
         if (
             number is None
             or answer is None
-            or (made := self._recorded(request, answer, number)) is None
+            or (made := self._recorded(request, answer, number, kept)) is None
         ):
             return result
         entry, wanted, text = made
@@ -283,10 +322,11 @@ class RecorderMiddleware(AgentMiddleware):
         return self._ledger.reserve(str(call.get("id") or ""), batch, message=message)
 
     def _recorded(
-        self, request: Any, answer: ToolMessage, number: str
+        self, request: Any, answer: ToolMessage, number: str, kept: list[dict[str, Any]]
     ) -> tuple[LedgerEntry, list[Filing], str] | None:
         """The entry for one call, what to save of it now and the result as text, or
-        `None` to record nothing."""
+        `None` to record nothing. `kept` is the data of the calls a `task` or `eval` call
+        ran that no recorder saw."""
         call = request.tool_call
         tool = str(call.get("name") or "")
         # A failed call has nothing worth finding again, and the conversation shows it.
@@ -302,7 +342,15 @@ class RecorderMiddleware(AgentMiddleware):
         path = filed_at(self._tool_results_route, number, tool, content)
         # Saved as the call returns, whatever the text's length, so the model can read it
         # in this turn: the conversation never holds it, to file it from later.
-        data = structured_part(request.tool, answer) if tool in self.offered else None
+        data = (
+            structured_part(request.tool, answer.artifact, call=answer.tool_call_id)
+            if tool in self.offered
+            # A program's calls, or a compiled subagent's, which no recorder saw. Under a
+            # key, not bare: every data file holds an object.
+            else {"calls": kept}
+            if kept
+            else None
+        )
         held = None if data is None else _as_json(data)
         entry = LedgerEntry(
             id=number,

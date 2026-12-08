@@ -266,8 +266,37 @@ The tool fails on its first run, with the reason in its result, when either is w
 piece of no type kingfisher knows or missing a field it needs, `structured_content`
 that is not a dict, or one JSON cannot write — a `set` inside it, or a `NaN`.
 
-The data travels on the result as LangChain's `artifact`, from a tool the agent calls,
-a subagent calls or `eval`'s code calls.
+The data travels on the result as LangChain's `artifact`, from a tool the agent or a
+subagent calls. A program `eval` runs is handed it too, as the next section says.
+
+### What a program is handed
+
+A program calling a tool that has data to hand beside its text gets MCP's own result
+shape, `CallToolResult`: `content`, always a list of MCP's pieces under MCP's field
+names, and `structuredContent`, MCP's own spelling, where there is data:
+
+```js
+const res = await tools.querySales({ region: "north" });
+res.content[0].text;              // "north: 3 sales"
+res.structuredContent.total;      // 3
+```
+
+Which tools hand it over is decided per tool, so the line `eval`'s prompt shows each tool
+with says what every call returns:
+
+| The tool | `content` | `structuredContent` | Its line shows |
+| --- | --- | --- | --- |
+| annotated `-> ToolResult[Sales]` | the pieces as you wrote them; a string as one text piece | your data | `Sales`'s fields, one level deep |
+| annotated `-> ToolResult` | as above | your data | `Record<string, unknown>` |
+| declaring `response_format="content_and_artifact"` | its LangChain blocks made MCP's pieces again | the data as it is kept, above | `Record<string, unknown>` |
+| an MCP tool | LangChain's blocks made MCP's pieces again: a URL becomes a `resource_link`, a file's base64 a `resource` holding `blob` and `mimeType`, with no `uri`, which LangChain does not keep | the server's `structuredContent` | `Record<string, unknown>` |
+| any other | unchanged: a string as a string, a dict as an object | — | unchanged |
+
+A call with no data leaves `structuredContent` out, as MCP's SDK writes it, so a program
+tests `"structuredContent" in res`. **Annotate a tool that returns a `ToolResult`.**
+Returned from a tool with no such annotation, it still reaches a program in this shape,
+so nothing is lost, but the tool's line says nothing of it and the model writes code for
+a value it was not told about.
 
 ### Where the data is kept, and how to read it
 
@@ -309,8 +338,22 @@ both, a rewind moves both out of the agent's reach and back, and a turn that die
 writing its ledger loses both. A result's text is saved with its text pieces a line each,
 not run together as LangChain's `.text` runs them.
 
-A call from `eval`'s code, or inside a compiled subagent, keeps no data yet, as it gets
-no row of its own.
+**A call from `eval`'s code, or inside a compiled subagent, gets no row of its own**, so
+its data goes in one file on the `eval` or `task` call's row, saved as that call returns
+and named like any row's: `/records/tool_results/A-0042-eval.structured.json`. Like
+every data file it holds one JSON object, here the calls under `calls`, one item for
+each call that returned data, in the order they returned:
+
+```json
+{"calls": [
+  {"tool": "query_sales", "args": {"region": "north"}, "structured_content": {"region": "north", "total": 3}}
+]}
+```
+
+and `session.structured("A-0042")` answers that object for such a row. A program or a
+subagent whose calls returned no data saves no file. A subagent built from an agent file
+records its calls itself, each with its own row and its own file, so none of them is in
+its `task` call's file.
 
 Three kinds of file are not shown as returned, from any tool. Each reaches the model
 as a line saying what it was instead, and the rest of the result is kept; the call

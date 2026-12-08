@@ -14,13 +14,23 @@ from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackMan
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 
+from kingfisher.core.definitions.tools.result import ToolResult
+
 from .host_paths import HostPathError, UnreachablePathError
-from .middlewares.recorder import ran
+from .middlewares.recorder import keep, ran
 from .middlewares.scratch_runs import HANDED
 from .middlewares.stopping import NOT_RUN, on_a_thread, stopping, unless_stopping, waited_for
 from .session_paths import SessionPaths, as_asked, refusal_text
 from .tool_context import ToolContext, naming
-from .tool_results import PAIR, as_pair, handed
+from .tool_results import (
+    PAIR,
+    as_pair,
+    data_type,
+    for_program,
+    handed,
+    shown_type,
+    structured_part,
+)
 
 
 class GuardedTool(BaseTool):
@@ -44,17 +54,32 @@ class GuardedTool(BaseTool):
     #: The deployment's `ScratchRunLimit` on that subagent, as `limit_answer` gives it,
     #: joined with the rule of whoever handed it the work.
     limit: tuple[bool, str | None] = (True, None)
+    #: Whether this is the copy `eval`'s programs call, handed MCP's result shape where
+    #: the tool has data to hand beside its pieces.
+    program: bool = False
 
     # langgraph and `eval`'s bridge decide what to inject from the schema *and* from
     # `func` or `coroutine`, so a tool whose schema leaves `runtime` out -- one declaring
     # `args_schema` -- is handed it only if these show the inner function's signature.
     @functools.cached_property
     def func(self) -> Any:
-        return _signature_only(getattr(self.inner, "func", None))
+        return _signature_only(getattr(self.inner, "func", None), self._returns)
 
     @functools.cached_property
     def coroutine(self) -> Any:
-        return _signature_only(getattr(self.inner, "coroutine", None))
+        return _signature_only(getattr(self.inner, "coroutine", None), self._returns)
+
+    @functools.cached_property
+    def _data(self) -> Any | None:
+        """The type of the data a program is handed beside the pieces, or `None` where
+        it is handed what the tool returns."""
+        return data_type(self.inner) if self.program else None
+
+    @functools.cached_property
+    def _returns(self) -> Any | None:
+        # What the runner draws a tool's line in `eval`'s prompt from, so it must be the
+        # shape `_answered` hands the program, not the one the tool returns.
+        return None if self._data is None else shown_type(self._data)
 
     @functools.cached_property
     def _injected_args_keys(self) -> frozenset[str]:
@@ -115,7 +140,7 @@ class GuardedTool(BaseTool):
             finally:
                 if runner is not None:
                     runner.close()
-        return as_pair(answer, declared=self.inner.response_format == PAIR)
+        return self._answered(answer, kwargs)
 
     async def _arun(
         self,
@@ -150,7 +175,23 @@ class GuardedTool(BaseTool):
                     runner.close()
         if cancelled is not None:
             raise cancelled
-        return as_pair(result, declared=self.inner.response_format == PAIR)
+        return self._answered(result, kwargs)
+
+    def _answered(self, answer: Any, asked: dict[str, Any]) -> Any:
+        """What `answer` is handed back as, its data kept for the call this runs under."""
+        pair = as_pair(answer, declared=self.inner.response_format == PAIR)
+        if not isinstance(pair, tuple) or len(pair) != len(("content", "artifact")):
+            return pair  # a declared pair that is none: langchain says what is wrong
+        content, artifact = pair
+        data = structured_part(self.inner, artifact, call=None)
+        if data is not None:
+            given = {k: v for k, v in asked.items() if k not in self._injected_args_keys}
+            keep(self.inner.name, given, data)
+        # A `ToolResult` from a tool not annotated as returning one is handed over in the
+        # shape too, though its line does not say so: as its pieces alone, its data is lost.
+        if self.program and (self._data is not None or isinstance(answer, ToolResult)):
+            return for_program(answer, content, data), None
+        return content, artifact
 
 
 def guarded_tools(
@@ -159,16 +200,23 @@ def guarded_tools(
     *,
     graph: str | None = None,
     limit: tuple[bool, str | None] = (True, None),
+    program: bool = False,
 ) -> list[Any]:
     """The offered tools a compiled subagent or `eval` is handed, each one wrapped.
 
-    `limit` is the deployment's answer about the compiled subagent `graph`.
+    `limit` is the deployment's answer about the compiled subagent `graph`, and `program`
+    whether these are the ones `eval`'s programs call.
     """
-    return [_guarded(one, paths, graph, limit) for one in tools]
+    return [_guarded(one, paths, graph, limit, program=program) for one in tools]
 
 
 def _guarded(
-    one: Any, paths: SessionPaths, graph: str | None, limit: tuple[bool, str | None]
+    one: Any,
+    paths: SessionPaths,
+    graph: str | None,
+    limit: tuple[bool, str | None],
+    *,
+    program: bool,
 ) -> BaseTool:
     """One tool, wrapped without changing what it advertises.
 
@@ -184,6 +232,7 @@ def _guarded(
         paths=paths,
         graph=graph,
         limit=limit,
+        program=program,
         name=inner.name,
         description=inner.description,
         args_schema=declared,
@@ -195,8 +244,9 @@ def _guarded(
     )
 
 
-def _signature_only(original: Any) -> Any:
-    """`original`'s signature and annotations, on a function that refuses to run.
+def _signature_only(original: Any, returns: Any | None) -> Any:
+    """`original`'s signature and annotations, on a function that refuses to run, its
+    return annotation `returns` where that is not `None`.
 
     Read for its signature only; handing out the inner function itself would give whatever
     calls `tool.func` one day the tool with none of its guards.
@@ -209,6 +259,10 @@ def _signature_only(original: Any) -> Any:
         msg = f"{original.__name__} runs through its GuardedTool, never on its own"
         raise TypeError(msg)
 
+    if returns is not None:
+        # A new dict: `wraps` hands over the original's own, and that function is the one
+        # every other graph holding the tool is handed too.
+        refused.__annotations__ = {**getattr(original, "__annotations__", {}), "return": returns}
     return refused
 
 

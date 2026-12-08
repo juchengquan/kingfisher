@@ -2369,8 +2369,8 @@ named from the same route, id and tool segment as the text's file, and the row g
 - **Only offered tools keep data.** deepagents puts an artifact on every `execute` -- its
   exit code and whether the output was cut -- which the text already says; kept, it was a
   file a command. A failed call keeps nothing, as it gets no row. A call from `eval`'s
-  code or inside a compiled subagent gets no row, so no data either, until programs are
-  given theirs.
+  code or inside a compiled subagent gets no row, so its data goes on the `eval` or `task`
+  call's, below.
 - **`Session.structured` raises `ResultError` for a result with no data**, as `result`
   does for an id with no row: one exception for every way there is nothing to hand back,
   and the message says which -- no such id, none returned, expired, or refused by the
@@ -2383,6 +2383,63 @@ highest`. The conversation the next turn replays joins them the same way, so a r
 of several text pieces is filed as it arrives, while the pieces are still apart; filed
 when it left the conversation, its copy there would no longer match its row's size, and
 it would be kept nowhere. *(2026-12-08.)*
+
+**A program is handed MCP's result shape, `{content, structuredContent}`, by a tool that
+has data to hand.** *(2026-12-08, from a grilled plan.)* Before, `eval`'s bridge called
+the tool with no call id, so langchain handed back the content alone: a `ToolResult`'s
+text, a pair's text, an MCP tool's text, the data dropped every time (measured).
+
+- **MCP's shape and MCP's names**, `content` always a list of MCP's pieces and
+  `structuredContent` in camelCase, its wire name. The aim is one output shape for
+  kingfisher's tools and MCP's, and `ToolResult` already takes MCP's pieces. This replaces
+  the plan's `{content, structured_content}`. If a real-model check finds models reading
+  `res.content` as a string, the fallback is plain text, not a second shape.
+- **Decided per tool, not per call**: a tool annotated `-> ToolResult` or
+  `-> ToolResult[T]`, or declaring `content_and_artifact`, every MCP tool among them.
+  The runner draws each tool's line in `eval`'s prompt from its return annotation, so a
+  rule per call would show one type and hand another; every other tool is handed what it
+  returns, as before. One exception: a `ToolResult` from a tool *not* so annotated is
+  still handed over in the shape, since its pieces alone lose its data, and the guide
+  tells authors to annotate.
+- **The line is set by a return annotation on `GuardedTool`'s signature-only function**:
+  a class that hands pydantic MCP's shape as its JSON Schema, with `T`'s schema inlined
+  under `structuredContent`. A `TypedDict` built per tool was the obvious form and draws
+  `structuredContent: unknown`: the runner follows no `$ref`, so it would only show `T`
+  when written out in place. `T`'s own fields show; theirs, a level further, are
+  `unknown`, accepted. A subclass of `BaseTool` has no function to annotate and keeps
+  showing `unknown`.
+- **No data leaves `structuredContent` out**, rather than `null`, as MCP's SDK writes a
+  result: a program tests for the key either way, and the line marks it optional.
+- **An MCP tool's pieces are converted back**, LangChain's mapping read backwards: a
+  URL becomes a `resource_link`, a file's base64 an embedded `resource` with `blob` and
+  `mimeType` and no `uri`, which LangChain does not keep. A block no piece maps to goes
+  as a text piece holding its JSON.
+
+**A program's calls, and a compiled subagent's, keep their data in one file on the
+`eval` or `task` call's row.** *(2026-12-08, from a grilled plan.)* Those calls get no
+row, which stays the rule; a file each would be one no row names, which the sweep takes.
+So the file is saved once, as the `eval` or `task` call returns, named from that row's
+id like any data file, and holds `{"calls": [...]}`: `{tool, args, structured_content}`
+for each call that returned data, in the order they returned. Expiry, a rewind and the
+sweep reach it through the row's `structured_path`, as any other data file. `args` are
+what the program or the subagent's model wrote, before kingfisher's path translation.
+
+- **An object holding the list, not the bare list**, so every data file still holds
+  an object and `Session.structured` answers a dict for every row. The items are calls,
+  numberable later. *The plan's bare list was built first and changed before merging,
+  at the owner's review.*
+- **Collected for the innermost `eval` or `task` call a recorder saw**, through a
+  context variable the recorder sets around each one and `GuardedTool` appends to. A
+  program and a subagent running at once each run in their own context, so their lists
+  never mix; a program inside a subagent built from an agent file goes on that
+  subagent's own `eval` row; a compiled subagent a program starts with `task()` goes in
+  the program's file. Two programs in one agent cannot overlap: the interpreter refuses
+  the second as `ConcurrentEval` (measured).
+- **A subagent built from an agent file adds nothing to its `task` call's file**: its
+  calls pass its own recorder and keep their data on their own rows, and only
+  `GuardedTool` appends.
+- **No data, no file**: a program that called nothing with data has no data line and
+  no file. A failed `eval` or `task` gets no row, so what its calls returned is lost.
 
 **Refusing the `Command` was considered and rejected**, and will be proposed again. The
 check is five lines. The loader's refusals each catch a *near miss* that yields a
@@ -3496,7 +3553,9 @@ noted under clearing. *(2026-10-20, from a grilled plan.)*
   needs is a true stamp on that one entry, below. A subagent a program starts is filed
   under the program's call, as a subagent is under its `task`: `eval` names a run too,
   or that subagent's results read as calls the agent made itself. Nor what the shell
-  writes; `RunResult.artifacts` is the sound view of files.
+  writes; `RunResult.artifacts` is the sound view of files. *Since 2026-12-08 the data
+  those calls return is kept in one file on that entry, an object like every data file,
+  `{"calls": [...]}`: see* What a tool returns.
 - **A program's entry, and a compiled subagent's answer, are stamped with the tools that
   ran.** Each such call passes `GuardedTool`, which notes its tool against the call it
   runs under, writing no row; the entry is stamped jointly with what was noted, as a

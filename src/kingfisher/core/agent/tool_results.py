@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, get_args, get_origin, get_type_hints
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
@@ -32,8 +32,9 @@ def as_pair(value: Any, *, declared: bool) -> Any:
     return value if declared else (value, None)
 
 
-def structured_part(tool: Any, message: Any) -> dict[str, Any] | None:
-    """The structured data `message`, what `tool` answered, carries to keep, or `None`.
+def structured_part(tool: Any, artifact: Any, *, call: str | None) -> dict[str, Any] | None:
+    """The structured data `artifact`, what `tool` answered beside its content, carries
+    to keep, or `None`.
 
     A `ToolResult`'s data, or a pair's artifact, as a JSON object: a value that is not one
     is kept as `{"result": value}`, as MCP's own SDK wraps it. An MCP tool, which
@@ -41,7 +42,6 @@ def structured_part(tool: Any, message: Any) -> dict[str, Any] | None:
     `structured_content`, whatever else LangChain adds beside it. An artifact JSON cannot
     write is dropped with a warning, and the call goes on.
     """
-    artifact = getattr(message, "artifact", None)
     if artifact is not None and "mcp" in (getattr(tool, "metadata", None) or {}):
         artifact = artifact.get("structured_content") if isinstance(artifact, Mapping) else None
     if artifact is None:
@@ -50,15 +50,144 @@ def structured_part(tool: Any, message: Any) -> dict[str, Any] | None:
         # `allow_nan=False`: Python writes `NaN`, which no JSON reader takes back.
         json.dumps(artifact, allow_nan=False)
     except (TypeError, ValueError):
-        name = str(getattr(message, "name", None) or getattr(tool, "name", ""))
+        name = str(getattr(tool, "name", ""))
         warn(
             "structured_content_dropped",
             f"the structured data {name} returned was dropped: JSON cannot write it",
             tool=name,
-            call=getattr(message, "tool_call_id", None),
+            call=call,
         )
         return None
     return artifact if isinstance(artifact, dict) else {"result": artifact}
+
+
+def data_type(tool: BaseTool) -> Any | None:
+    """The type of the data a program calling `tool` is handed beside its pieces, or
+    `None` for a tool a program is handed as it returns.
+
+    `T` for a tool annotated `-> ToolResult[T]`, `dict` for a bare `ToolResult` and for
+    any tool declaring the pair, every MCP tool among them. Decided per tool, never per
+    call, so the type the program is shown is the shape every call hands it.
+    """
+    returned = _return_annotation(tool)
+    if returned is ToolResult:
+        return dict
+    if get_origin(returned) is ToolResult and (named := get_args(returned)):
+        return named[0]
+    return dict if tool.response_format == PAIR else None
+
+
+def _return_annotation(tool: BaseTool) -> Any:
+    target = getattr(tool, "func", None) or getattr(tool, "coroutine", None)
+    if target is None:
+        return None
+    try:
+        return get_type_hints(target).get("return")
+    except Exception:  # noqa: BLE001 -- an annotation nothing resolves names no ToolResult
+        return None
+
+
+#: One MCP content piece as a program is shown it: every field any kind carries, beside
+#: the kind, since the runner draws a union of objects without the brackets it needs.
+_PIECE = {
+    "type": "object",
+    "properties": {
+        "type": {"enum": ["text", "image", "audio", "resource_link", "resource"]},
+        "text": {"type": "string"},
+        "data": {"type": "string"},
+        "mimeType": {"type": "string"},
+        "uri": {"type": "string"},
+        "resource": {"type": "object"},
+    },
+    "required": ["type"],
+}
+
+
+def shown_type(data: Any) -> type:
+    """A return annotation drawing, for `eval`'s list of tools, MCP's result shape with
+    `structuredContent` of type `data`.
+
+    pydantic asks the class for its JSON Schema; written here rather than as a
+    `TypedDict`, whose `structuredContent` the runner would draw as `unknown`, since it
+    reads no schema it is referred to. `data`'s own fields are drawn; theirs, nested a
+    level further, are still `unknown`.
+    """
+
+    class Shown:
+        @classmethod
+        def __get_pydantic_core_schema__(cls, _source: Any, handler: Any) -> Any:
+            try:
+                return handler(data)
+            except Exception:  # noqa: BLE001 -- a type pydantic cannot draw is still data
+                return handler(dict)
+
+        @classmethod
+        def __get_pydantic_json_schema__(cls, core: Any, handler: Any) -> Any:
+            return {
+                "type": "object",
+                "properties": {
+                    "content": {"type": "array", "items": _PIECE},
+                    "structuredContent": handler.resolve_ref_schema(handler(core)),
+                },
+                "required": ["content"],
+            }
+
+    return Shown
+
+
+def for_program(answer: Any, content: Any, data: dict[str, Any] | None) -> dict[str, Any]:
+    """What a program is handed for one call: MCP's `CallToolResult`, its pieces under
+    `content` and its data, where there is any, under `structuredContent`.
+
+    `answer` is what the tool returned and `content` what the model would be handed. A
+    `ToolResult`'s pieces go as written; anything else's LangChain blocks are made MCP's
+    pieces again. Absent data leaves `structuredContent` out, as MCP's own SDK writes it.
+    """
+    if isinstance(answer, ToolResult):
+        written = answer.content
+        listed = [_text(written)] if isinstance(written, str) else written
+    else:
+        listed = mcp_pieces(content)
+    return {"content": listed} if data is None else {"content": listed, "structuredContent": data}
+
+
+def mcp_pieces(content: Any) -> list[dict[str, Any]]:
+    """LangChain content as MCP's pieces: LangChain's own mapping from its MCP adapter,
+    read backwards."""
+    if isinstance(content, str):
+        return [_text(content)]
+    if not isinstance(content, list):
+        return [_text(json.dumps(content, ensure_ascii=False, default=str))]
+    return [_piece(block) for block in content]
+
+
+def _piece(block: Any) -> dict[str, Any]:  # noqa: PLR0911 -- a return per row of the mapping
+    if isinstance(block, str):
+        return _text(block)
+    if not isinstance(block, Mapping):
+        return _text(str(block))
+    kind = block.get("type")
+    if kind == "text" and isinstance(block.get("text"), str):
+        return _text(block["text"])
+    if kind in ("image", "file"):
+        mime = block.get("mime_type")
+        if isinstance(block.get("url"), str):
+            return {"type": "resource_link", "uri": block["url"], **_mime(mime)}
+        if isinstance(block.get("base64"), str):
+            if kind == "image" and mime:
+                return {"type": "image", "data": block["base64"], "mimeType": mime}
+            # MCP's `uri` is lost on the way in: LangChain's block has nowhere to keep it.
+            return {"type": "resource", "resource": {"blob": block["base64"], **_mime(mime)}}
+    # A block no MCP piece maps to is kept as its JSON, so nothing it said is lost.
+    return _text(json.dumps(block, ensure_ascii=False, default=str))
+
+
+def _text(text: str) -> dict[str, Any]:
+    return {"type": "text", "text": text}
+
+
+def _mime(mime: Any) -> dict[str, Any]:
+    return {"mimeType": mime} if isinstance(mime, str) and mime else {}
 
 
 def reporting(tool: BaseTool) -> BaseTool:

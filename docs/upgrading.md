@@ -18,6 +18,23 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## Programs are handed MCP's result shape, and keep their tools' data, after #1328
+
+- **A program `eval` runs is handed a different value from some tools.** A tool annotated
+  `-> ToolResult` or `-> ToolResult[T]`, one declaring `content_and_artifact`, and every
+  MCP tool now hand a program `{content: [...MCP pieces], structuredContent: {...}}`,
+  where they handed it their text alone, or LangChain's blocks. Code your agents' prompts
+  or skills tell a model to write against such a tool, `res.split(...)` say, now reads
+  `res.content[0].text`. Every other tool hands over what it returns, as before, and
+  each tool's line in `eval`'s prompt shows the new shape.
+- **An `eval` or `task` row may name a data file**: `structured_path` on the row of a
+  program, or of a compiled subagent's run, whose calls returned data, and a `structured
+  data:` line in its result. The file holds an object like every data file,
+  `{"calls": [...]}`, one `{tool, args, structured_content}` per call that returned
+  data, and `Session.structured` answers it as it answers any row's: a dict.
+- **`structured_content_dropped` may come with no `call`**, for a call inside a program
+  or a compiled subagent, which has no call id of its own.
+
 ## A failure at a route's own folder names it, after #1327
 
 - **A failed call naming a route's folder now answers with that folder.** `ls /skills`,
