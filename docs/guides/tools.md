@@ -311,6 +311,64 @@ An `ok`, since most pairs mean their artifact for code, and no row where there i
 It reads the definition files only: a tool an embedding deployment passes from code is
 not listed, and nothing warns about one at run time.
 
+### Your library has its own result class
+
+kingfisher recognises its own `ToolResult` and nothing that merely looks like it. Another
+library's class with `content` and `structured_content` fields is, to kingfisher, an
+artifact like any other: returned as a pair's, it stays with your code; returned alone,
+LangChain prints it as text for the model. Matching on field names would take any
+library's class for data, a toolkit's pair artifact among them, which is the noise the
+rule above exists to stop.
+
+Where your deployment adapts its tools for kingfisher, convert the ones whose data the
+model should read, and pass the rest as they are:
+
+```python
+from typing import Any
+
+from langchain_core.tools import BaseTool, StructuredTool
+
+from kingfisher import ToolResult
+
+
+def as_kingfisher_result(result: Any) -> ToolResult:
+    data = result.structured_content
+    if hasattr(data, "model_dump"):  # a pydantic model, as JSON can write it
+        data = data.model_dump(mode="json")
+    return ToolResult(content=result.content, structured_content=data)
+
+
+def for_kingfisher(tool: BaseTool) -> BaseTool:
+    """`tool`, a pair whose artifact is the library's result, its data kept for the model."""
+
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        # Invoked as a tool call, LangChain hands back the message, artifact and all.
+        return {"type": "tool_call", "id": "adapted", "name": tool.name, "args": args}
+
+    def run(**args: Any) -> ToolResult:
+        return as_kingfisher_result(tool.invoke(call(args)).artifact)
+
+    async def arun(**args: Any) -> ToolResult:
+        return as_kingfisher_result((await tool.ainvoke(call(args))).artifact)
+
+    return StructuredTool.from_function(
+        func=run,
+        coroutine=arun,
+        name=tool.name,
+        description=tool.description,
+        args_schema=tool.args_schema,
+        infer_schema=False,
+    )
+```
+
+The model reads the library's `content`, the data is kept as any `ToolResult`'s is, and
+the `-> ToolResult` annotation is what tells a program the shape it gets. `content` must
+be a string or a list of MCP's pieces, as above; a library writing its own list converts
+it in `as_kingfisher_result`. The wrapped tool no longer carries an artifact, so code of
+yours that read one reads the kept file instead, or the tool is left unwrapped. A tool
+that returns the library's result alone, not in a pair, needs only
+`as_kingfisher_result` around its return.
+
 ### What a program is handed
 
 A program calling a tool that has data to hand beside its text gets MCP's own result
