@@ -2441,6 +2441,35 @@ what the program or the subagent's model wrote, before kingfisher's path transla
 - **No data, no file**: a program that called nothing with data has no data line and
   no file. A failed `eval` or `task` gets no row, so what its calls returned is lost.
 
+**A subagent's answer stays text, and its data line names the files its run kept.**
+*(2026-12-08, from a grilled plan.)* The owner's condition: the agent must always be able
+to read structured data from saved files. A subagent built from an agent file keeps its
+calls' data on their own rows, but the agent is handed its answer alone, and the list
+naming those rows arrives next turn: in the turn that delegated, it could read none of
+them. So the `task` result's `structured data:` line names every data file a row under
+its run names -- the subagent's calls, a nested helper's, a compiled helper's one file --
+comma-separated, above the id, as a result's own file is.
+
+- **Ten, then `and N more`.** A subagent looping over a tool would otherwise add a path
+  a call to the answer, paid for on every later call. The rest are one `glob` of the
+  folder away, and in the next message's list.
+- **In the order they were saved**, which is the order the rows were added, not their
+  ids: calls made together finish in any order, and the ledger keeps rows in id order,
+  the order the calls started. A subagent paused at a gate answers in a later turn, and
+  the rows before the pause are named first.
+- **Read off the rows as they stand**, so a file the backend refused, or one expired,
+  is not named; a run that kept none adds no line.
+- **A compiled subagent's file is named once**: its calls have no rows, so its run
+  has nothing under it, and its `task` row's own file is its line.
+- **An `eval` result too**, for a subagent its program started: a run the agent is told
+  of nowhere else in the turn. Its own file comes first, then the run's, and only the
+  run's count toward the ten. Only the call that names the run gets the line: a
+  helper's answer inside a subagent names nothing, its calls being the outer run's.
+- **Read back past the line by size**, not by the id in it: a result's text is read
+  back off the conversation by stripping one trailing data line and checking the row's
+  size, so a tool's own text ending in such a line still matches unstripped first.
+- **No prompt sentence**, as for a result's own line.
+
 **Refusing the `Command` was considered and rejected**, and will be proposed again. The
 check is five lines. The loader's refusals each catch a *near miss* that yields a
 successful wrong answer -- `TOOLS = [Shout]` for `[Shout()]` loads and answers with a

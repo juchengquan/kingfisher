@@ -18,6 +18,14 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## A subagent's answer names its run's data files, after #1329
+
+- **A `task` result's `structured data:` line may name several files**, comma-separated,
+  and end in ` and N more`: those the subagent's run kept, up to ten, where the line
+  named at most the result's own file. An `eval` result's line names its own file first,
+  then those of any subagent its program started. A deployment parsing the line, or
+  reading a result's text back off it, should split on `, ` and allow for the count.
+
 ## Programs are handed MCP's result shape, and keep their tools' data, after #1328
 
 - **A program `eval` runs is handed a different value from some tools.** A tool annotated

@@ -19,7 +19,8 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from kingfisher import Capabilities, Kingfisher, Request, ResultError
 from kingfisher.core.layout import HARNESS, LEDGER_FILE, OFF_PATH_RESULTS, RECORDS, TOOL_RESULTS
-from kingfisher.core.result import LedgerEntry
+from kingfisher.core.request import Decision, Resume
+from kingfisher.core.result import AWAITING, LedgerEntry
 from kingfisher.core.session.ledger import Ledger
 from kingfisher.core.session.store import KeptLedger
 from kingfisher.plugins import LocalSessions
@@ -519,3 +520,192 @@ def test_no_file_is_saved_where_no_call_returned_data(structured):
         ("t1", None, None),
     ]
     assert _kept(structured) == []
+
+
+# -- what a subagent's run kept, named in its answer -------------------------------------
+
+#: A subagent that calls tools itself and hands work to a helper of each kind. Not
+#: `eval`: a subagent is refused it.
+ANALYST = """name: analyst
+description: Analyses, with helpers.
+builtin_tools: [task]
+tools: [sales, captioned]
+subagents: [researcher, surveyor]
+system_prompt: |
+  You analyse.
+"""
+
+RESEARCHING = Capabilities(
+    builtin_tools=("eval", "task"),
+    tools=("sales", "ranked", "captioned"),
+    subagents=("analyst", "researcher", "surveyor"),
+)
+
+
+@pytest.fixture
+def delegating(structured):
+    """`structured`, with `analyst` among the subagents and `eval` on."""
+    (subagents_dir(structured) / "analyst.yaml").write_text(ANALYST, encoding="utf-8")
+    an_agent(structured, subagents="[researcher, surveyor, analyst]", **EVERY_TOOL)
+    return replace(structured, interpreter_enabled=True)
+
+
+def _delegated(cfg, *script: AIMessage, kf: Kingfisher | None = None):
+    Scripted.script.extend([*script, AIMessage("done")])
+    service = kf or Kingfisher(cfg, sessions=LocalSessions())
+    return service.run(Request("go", agent="only", session_id="s", capabilities=RESEARCHING))
+
+
+def _task(subagent: str, at: str = "t1") -> AIMessage:
+    return _call(("task", {"description": "dig", "subagent_type": subagent}, at))
+
+
+def _at(*names: str) -> str:
+    return ", ".join(f"/records/tool_results/{one}.structured.json" for one in names)
+
+
+def test_a_subagents_answer_names_every_data_file_its_run_kept(delegating):
+    """The agent is handed a subagent's answer alone, and the list naming its calls'
+    files arrives next turn, so in the turn that delegated it could read none of them.
+    A helper's files count too: a compiled one's on its `task` row, and the calls of one
+    built from an agent file."""
+    result = _delegated(
+        delegating,
+        _task("analyst"),
+        _asking("sales", "a1"),
+        _asking("captioned", "a2"),
+        _call(_survey("a3")),
+        _asking("sales", "s1"),
+        AIMessage("surveyed"),
+        _task("researcher", "a4"),
+        _call(("sales", {"region": "east"}, "r1")),
+        AIMessage("east sells"),
+        AIMessage("analysed"),
+    )
+
+    rows = {entry.call: entry.id for entry in result.ledger}
+    assert rows == {
+        "t1": "A-0001", "a1": "A-0002", "a2": "A-0003", "a3": "A-0004", "a4": "A-0005",
+        "r1": "A-0006",
+    }
+    named = _at("A-0002-sales", "A-0004-task", "A-0006-sales")
+    assert _handed("t1").content == f"analysed\nstructured data: {named}\n[A-0001]"
+
+
+def test_a_runs_data_files_are_named_in_the_order_they_were_saved():
+    """Calls made together finish in any order, and the rows are kept in id order, the
+    order the calls started: named by id, the files read as saved in an order they
+    were not."""
+    def row(number: str) -> LedgerEntry:
+        return LedgerEntry(
+            id=number, turn="t1", call=number, run="t0", role="working", tool="sales",
+            args="", access=None, size=14, path=None, summary="sales",
+            structured_path=f"{number}.structured.json", structured_size=40,
+        )
+
+    ledger = Ledger("t1", KeptLedger())
+    ledger.add(row("A-0003"))
+    ledger.add(row("A-0002"))
+
+    assert ledger.data_under("t0") == ("A-0003.structured.json", "A-0002.structured.json")
+
+
+def test_a_subagents_answer_names_ten_files_and_counts_the_rest(delegating):
+    """A subagent looping over a tool would put a path a call in its answer, which every
+    later call in the conversation pays for."""
+    regions = [f"r{n:02}" for n in range(12)]
+    result = _delegated(
+        delegating,
+        _task("researcher"),
+        *[_call(("sales", {"region": one}, one)) for one in regions],
+        AIMessage("all sold"),
+    )
+
+    assert len(result.ledger) == 13
+    named = _at(*[f"A-{n:04}-sales" for n in range(2, 12)])
+    assert _handed("t1").content == f"all sold\nstructured data: {named} and 2 more\n[A-0001]"
+
+
+def test_a_subagent_whose_run_kept_no_data_adds_no_line(delegating):
+    """A line naming nothing sends the agent looking for files that were never saved."""
+    _delegated(delegating, _task("analyst"), _asking("captioned", "a1"), AIMessage("seen"))
+
+    assert _handed("t1").content == "seen\n[A-0001]"
+
+
+def test_a_compiled_subagents_file_is_named_once(delegating):
+    """Its calls have no rows, so its one file is on its own `task` row; counted again
+    among its run's files, it is named twice."""
+    _delegated(delegating, _call(_survey("t1")), _asking("sales", "s1"), AIMessage("surveyed"))
+
+    assert _handed("t1").content == f"surveyed\nstructured data: {_at('A-0001-task')}\n[A-0001]"
+
+
+def test_a_data_file_the_backend_refused_is_not_named_in_the_answer(delegating):
+    """Named from the row as first recorded, the answer sends the agent to a file the
+    backend never kept."""
+    kf = Kingfisher(delegating, sessions=_RefusingData())
+    _delegated(
+        delegating, _task("researcher"), _asking("sales", "r1"), AIMessage("north sells"), kf=kf
+    )
+
+    assert _handed("t1").content == "north sells\n[A-0001]"
+
+
+def test_a_subagents_answer_is_read_back_whole_past_its_line(delegating):
+    """Read back off a conversation whose copy ends in a line naming other ids' files, the
+    answer matched its row's size nowhere: kept nowhere, and filed by neither clearing nor
+    the turn's end, which read it back the same way."""
+    _delegated(delegating, _task("researcher"), _asking("sales", "r1"), AIMessage("north sells"))
+
+    assert _session(delegating).result("A-0001") == "north sells"
+
+
+def test_a_programs_answer_names_its_own_file_then_its_subagents(delegating):
+    """A program's own file is its data line, and a subagent the program started is a run
+    the agent is told of nowhere else in the turn."""
+    program = _program(
+        "tools.sales({region: 'south'})",
+        "task({description: 'dig', subagentType: 'researcher'})",
+    )
+    _delegated(
+        delegating,
+        _call(("eval", {"code": program}, "e1")),
+        _call(("sales", {"region": "east"}, "r1")),
+        AIMessage("east sells"),
+    )
+
+    named = _at("A-0001-eval", "A-0002-sales")
+    assert _handed("e1").text.endswith(f"structured data: {named}\n[A-0001]")
+
+
+def test_a_subagent_paused_at_a_gate_names_what_it_kept_before_the_pause(delegating):
+    """A subagent stopped at a gate answers in the next turn, and its calls before the
+    pause are an earlier turn's rows: counted from this turn alone, their files go
+    unnamed, and the agent was never handed the list that named them."""
+    an_agent(
+        delegating,
+        subagents="[researcher, surveyor, analyst]",
+        interrupt_on="[ranked]",
+        **EVERY_TOOL,
+    )
+    (subagents_dir(delegating) / "researcher.yaml").write_text(
+        RESEARCHER.replace("[sales]", "[sales, ranked]"), encoding="utf-8"
+    )
+    kf = Kingfisher(delegating, sessions=LocalSessions())
+    Scripted.script.extend([_task("researcher"), _asking("sales", "r1"), _asking("ranked", "r2")])
+    paused = kf.run(Request("go", agent="only", session_id="s", capabilities=RESEARCHING))
+    assert paused.stop_reason == AWAITING, "the subagent never stopped at the gate"
+
+    Scripted.script.extend([AIMessage("ranked"), AIMessage("done")])
+    kf.run(
+        Resume(
+            session_id="s",
+            agent="only",
+            decisions=(Decision(call_id=paused.pending[0].call_id, action="approve"),),
+        )
+    )
+
+    # Run again after the pause, the `task` takes a new id.
+    named = _at("A-0002-sales", "A-0004-ranked")
+    assert _handed("t1").content == f"ranked\nstructured data: {named}\n[A-0003]"

@@ -355,6 +355,23 @@ subagent whose calls returned no data saves no file. A subagent built from an ag
 records its calls itself, each with its own row and its own file, so none of them is in
 its `task` call's file.
 
+**The agent is told which files a subagent's run kept, in the subagent's answer.** It is
+handed the answer alone, and the next message's list arrives a turn late, so the answer's
+data line names the files its run's calls kept -- the subagent's own, its helpers', a
+compiled helper's one file -- in the order they were saved, up to ten, and counts the
+rest:
+
+```text
+North sells most.
+structured data: /records/tool_results/A-0043-query_sales.structured.json, /records/tool_results/A-0045-query_sales.structured.json
+[A-0042]
+```
+
+The rest are in the same folder, and in the next message's list. A file the backend
+refused is not named, and a run that kept none adds no line. A compiled subagent's answer
+names its one file, as above, since its calls have no rows. A program's answer names its
+own file first, then those of any subagent it started.
+
 Three kinds of file are not shown as returned, from any tool. Each reaches the model
 as a line saying what it was instead, and the rest of the result is kept; the call
 reads as failed only when nothing else came back.

@@ -138,10 +138,24 @@ DATA = "structured data:"
 #: How the name of a result's file of structured data ends.
 _STRUCTURED = ".structured.json"
 
+#: What `data_line` writes, as a pattern the text before an id may end in.
+_NAMED = re.compile(rf"\n{re.escape(DATA)} [^\n]*{re.escape(_STRUCTURED)}(?: and \d+ more)?\Z")
 
-def data_line(path: str) -> str:
-    """The line above a result's id naming the file its structured data is in."""
-    return f"\n{DATA} {path}"
+
+#: How many of its run's data files a `task` or `eval` result names, counting the rest:
+#: a subagent looping over a tool would otherwise add a path a call to the answer.
+RUN_DATA_SHOWN = 10
+
+
+def data_line(own: str | None, run: Sequence[str] = ()) -> str:
+    """The line above a result's id naming the files structured data is in: its own, then
+    those of the calls the run it answers for recorded, which the agent is told of
+    nowhere else this turn; or `""` for none."""
+    named = [*([own] if own else []), *run[:RUN_DATA_SHOWN]]
+    if not named:
+        return ""
+    more = f" and {len(run) - RUN_DATA_SHOWN} more" if len(run) > RUN_DATA_SHOWN else ""
+    return f"\n{DATA} {', '.join(named)}{more}"
 
 
 def kept_text(text: str, number: str, size: int) -> bytes | None:
@@ -155,12 +169,10 @@ def kept_text(text: str, number: str, size: int) -> bytes | None:
     if not text.endswith(mark):
         return None
     body = text.removesuffix(mark)
-    # Read off the id rather than the row: an expired row no longer names the data file,
-    # and its result is still read back from the conversation.
-    named = re.compile(
-        rf"\n{re.escape(DATA)} [^\n]*/{re.escape(number)}-[^/\n]*{re.escape(_STRUCTURED)}\Z"
-    )
-    for held in (body, named.sub("", body)):
+    # Not read off the row: an expired row no longer names its data file, and a `task`
+    # result's line names its run's. The size decides, and a tool's own text ending in
+    # such a line matches it unstripped first.
+    for held in (body, _NAMED.sub("", body)):
         if len(content := held.encode("utf-8")) == size:
             return content
     return None
