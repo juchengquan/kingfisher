@@ -2431,6 +2431,12 @@ a program calling the tool is handed its content, as before the shape below.
   nothing before a run, and no runtime warning was added, for the same reason.
 - **Not taken: a mark to opt out.** Every LangChain-idiomatic pair would need it to escape
   the four costs above, and the pair that means data is the rare one.
+- **Not taken: a look-alike of `ToolResult` read as one** -- any object with `content` and
+  `structured_content`. A toolkit's own result class with exactly those fields arrives as
+  a pair's artifact, so matching on the names there would bring the four costs back, and
+  matching only a tool's own return would still miss that toolkit's tools. The deployment
+  that knows which tools mean data converts them where it adapts them: the recipe is in
+  `tools.md`, under *Your library has its own result class*.
 - **`Session.structured` raises `ResultError` for a result with no data**, as `result`
   does for an id with no row: one exception for every way there is nothing to hand back,
   and the message says which -- no such id, none returned, expired, or refused by the
