@@ -39,6 +39,7 @@ from .signed_thinking import SignedThinkingMiddleware, signers_of
 from .step_budget import StepBudget, StepBudgetMiddleware
 from .stopping import StoppingMiddleware
 from .summary_pointer import SummaryPointerMiddleware
+from .tool_result import ToolResultMiddleware
 from .turn_instructions import TurnInstructionsMiddleware
 
 if TYPE_CHECKING:
@@ -252,5 +253,6 @@ def standing_middleware(  # noqa: PLR0913 -- one keyword per thing a standing on
     # Last of all, under `inner`. Left out where the graph holds no offered tool: there is
     # no name for it to answer for, and a middleware that cannot act reads as one that does.
     if names:
+        standing.append(ToolResultMiddleware(names))
         standing.append(OfferedToolFailureMiddleware(names))
     return standing

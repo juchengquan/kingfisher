@@ -230,6 +230,8 @@ def test_what_a_subagent_carries_is_pinned_here_and_only_here(cfg, session_dir):
         "SubAgentMiddleware",
         "Audited",
         "PromptCachingMiddleware",
+        # Under the deployment's own, so it sees the tool it offered and the result converted.
+        "ToolResultMiddleware",
         # Under the deployment's own, so what it raises is not answered for the tool.
         "OfferedToolFailureMiddleware",
     ]
@@ -258,5 +260,6 @@ def test_a_bare_definition_carries_only_the_guards_and_its_allowlist(cfg, sessio
         "FilesystemMiddleware",
         "BuiltinToolsMiddleware",
         "PromptCachingMiddleware",
+        "ToolResultMiddleware",
         "OfferedToolFailureMiddleware",
     ]

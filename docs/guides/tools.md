@@ -195,12 +195,13 @@ function.
 
 ## What a tool returns
 
-Return a string.
+Return a string, or a [`ToolResult`](#data-beside-the-text-a-toolresult) when the
+tool has data beside what the model reads.
 
 That is the rule, and the reason to state it is what happens when you do not.
 Nothing here reads your return annotation — the loader checks that `TOOLS` holds
-tools and stops — so a value of any type is accepted, and LangChain alone
-decides what the model is shown:
+tools and stops — so a value of any type is accepted, and for anything but a
+`ToolResult` LangChain alone decides what the model is shown:
 
 | You return | The model is shown |
 | --- | --- |
@@ -214,8 +215,61 @@ decides what the model is shown:
 
 Nothing fails in any of those rows, and that is the point. A tool returning the
 wrong shape does not raise; it tells the model something unhelpful, in a
-transcript nobody reads until the answer is already wrong. A string and a list of
-blocks are the only returns where you decide what it says.
+transcript nobody reads until the answer is already wrong. A string, a list of
+blocks and a `ToolResult` are the only returns where you decide what it says.
+
+### Data beside the text: a `ToolResult`
+
+A tool that has rows, totals or ids worth more than their wording returns both:
+
+```python
+from typing import TypedDict
+
+from kingfisher import ToolResult
+
+
+class Sales(TypedDict):
+    region: str
+    total: int
+
+
+def query_sales(region: str) -> ToolResult[Sales]:
+    """Total sales for one region."""
+    total = ...
+    return ToolResult(
+        content=f"{region}: {total} sales",
+        structured_content={"region": region, "total": total},
+    )
+```
+
+`content` is what the model reads: a string, or a list of MCP's own content pieces,
+as plain dicts under MCP's field names. A string is short for one text piece, and
+reaches the model exactly as returning the string would.
+
+| Piece | The model is handed |
+| --- | --- |
+| `{"type": "text", "text": "…"}` | a text block |
+| `{"type": "image", "data": "<base64>", "mimeType": "image/png"}` | an image block |
+| `{"type": "audio", "data": "<base64>", "mimeType": "audio/wav"}` | a `file` block, replaced with a line as any file no model here takes is, below |
+| `{"type": "resource_link", "uri": "…", "mimeType": "…", "name": "…"}` | an image block by URL when `mimeType` starts `image/`, a `file` block by URL otherwise; `mimeType` and `name` may be left out |
+| `{"type": "resource", "resource": {"uri": "…", "text": "…"}}` | a text block |
+| `{"type": "resource", "resource": {"uri": "…", "blob": "<base64>", "mimeType": "…"}}` | an image block for `image/*`, a `file` block otherwise; `mimeType` is required here, since a block of base64 needs a type |
+
+That is LangChain's own mapping from its MCP adapter, but for audio, which LangChain
+refuses. A piece's `annotations` are not passed to the model.
+
+`structured_content` is a dict JSON can write, or `None`. The type in brackets,
+`ToolResult[Sales]`, says what shape it has, and nothing checks the data against it
+yet; a plain `ToolResult` works the same.
+
+The tool fails on its first run, with the reason in its result, when either is wrong: a
+piece of no type kingfisher knows or missing a field it needs, `structured_content`
+that is not a dict, or one JSON cannot write — a `set` inside it, or a `NaN`.
+
+The data travels on the result as LangChain's `artifact`, from a tool the agent calls,
+a subagent calls or `eval`'s code calls. **Nothing reads it yet**: the model and a
+program in `eval` are handed `content` alone, and kingfisher writes the data nowhere a
+caller can read it.
 
 Three kinds of file are not shown as returned, from any tool. Each reaches the model
 as a line saying what it was instead, and the rest of the result is kept; the call
@@ -269,7 +323,9 @@ that is documented rather than refused.
 A two-tuple is content-and-artifact only if you asked for it with
 `@tool(response_format="content_and_artifact")`, which then *requires* the pair
 and raises naming the type it got instead. Without that declaration a tuple is
-read as a list: JSON, unless every item is a content block.
+read as a list: JSON, unless every item is a content block. The pair still works as
+LangChain has it, and a `ToolResult` is taken in its place: a tool declaring the pair
+may return either, and a `ToolResult` is read as one whatever the tool declared.
 
 ## When a tool fails
 
