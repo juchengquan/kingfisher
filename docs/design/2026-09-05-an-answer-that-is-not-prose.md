@@ -288,7 +288,7 @@ schema rather than the limit. Nothing else has to learn it:
 to asking it, which is what makes a fourth reason cheap.
 
 **Streaming emits nothing new.** Under `ToolStrategy` the document arrives as
-tool-call argument fragments, and `_token_event` makes a `token` only from a
+tool-call argument fragments, and `_token_events` makes a `token` only from a
 chunk whose `text` is non-empty -- which a chunk holding nothing but argument
 fragments is not. So a structured turn streams `model_call` and `tool_result`
 events, then goes quiet through the final generation, then delivers the
@@ -298,14 +298,10 @@ The silence does not threaten the turn. Provider SSE still arrives, so the read
 clock still resets and `overrun` still checks between chunks. What is lost is
 visibility.
 
-The tempting alternative is `RunEvent.channel`, which exists for exactly this
-kind of growth -- *"Nothing emits `reasoning` yet — the field exists so that
-when one does, it is not a new event kind."* It is a trap here. Nothing in this
-package reads `channel`: `Progress` writes every `token` from the asked-for agent
-to the answer stream, so `kingfisher run` would splice JSON into the prose on
-stdout, and so would any consumer building an answer by concatenating
-`token.text`. Worth knowing before `reasoning` is lit up, since it will meet
-this first.
+The tempting alternative is a `token` marked as the document's by a field. It is
+a trap: a consumer building an answer by concatenating `token.text` reads no
+field, and would splice JSON into the prose. A model's thinking met the same
+trap, and became a kind of its own, `reasoning`, for that reason.
 
 **`kingfisher run` prints the document where it would have printed prose.** At
 `finished`, to the answer stream, because that is the one event a structured

@@ -18,6 +18,22 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## A model's thinking streams as `reasoning`, after #1325
+
+- **A new kind, `reasoning`**, carries a model's thinking as it streams, with a `token`'s
+  fields: `text`, `agent` and `delegations`. Every agent's thinking arrives, a subagent's
+  included; the summariser's does not, and nor does a redacted or signature-only piece,
+  which has no text. Code that ignores a kind it does not know needs nothing, and code
+  joining `token` text into an answer still gets the answer alone. Code that prints every
+  event prints the thinking too, bare, as it prints a `token`.
+- **`RunEvent.channel` is gone.** Nothing set it to anything but `"answer"`, and nothing
+  read it. Code that passed `channel=` fails with a `TypeError`; code that built a
+  `RunEvent` positionally past `usage` now lands one field earlier.
+- **`kingfisher run` and `decide` show thinking on stderr as it comes**, under
+  `[main · thinking]`, or the subagent's name in place of `main`, and `[main]` again where
+  the answer starts. Inside a delegation held beside another it is held with the rest.
+  stdout still carries only the answer.
+
 ## `ports.md` says what the shell can read, and what `BaseSandbox` cannot fence, after #1322
 
 - **Nothing a deployment does changes**; the guide now says what already held. The

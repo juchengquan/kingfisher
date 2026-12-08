@@ -18,7 +18,7 @@ from typing import Any
 from deepagents.backends import CompositeBackend, FilesystemBackend, LocalShellBackend
 from deepagents.middleware.summarization import SummarizationMiddleware
 from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
@@ -35,6 +35,17 @@ from kingfisher.core.interfaces import (
 from kingfisher.core.layout import DEFAULT_LAYOUT, HARNESS, SKILLS_ROUTE
 from kingfisher.plugins import LocalSessions
 from tests.conftest import FakeGraph, FakeToolCallingModel
+
+
+def anthropic_chunk(*blocks: dict[str, Any]) -> AIMessageChunk:
+    """A streamed chunk as `ChatAnthropic` hands it over, measured against a real stream: its
+    blocks, and the provider named on every chunk, which langchain reads them by."""
+    return AIMessageChunk(content=list(blocks), response_metadata={"model_provider": "anthropic"})
+
+
+def thinking(said: str) -> dict[str, Any]:
+    """One thinking delta, as one of those chunks carries it."""
+    return {"type": "thinking", "thinking": said, "index": 0}
 
 
 class StubAgent(FakeGraph):

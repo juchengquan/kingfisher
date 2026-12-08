@@ -981,6 +981,16 @@ answer's cut. The stream is the client's to filter, so it carries both and the c
 picks one: the command prints the tokens, and its `model_call` line shows no `text`.
 *(2026-11-11.)*
 
+**A model's thinking streams as a kind of its own, `reasoning`, not as a `token` a field
+marks.** A client that followed the stream's rule, to ignore a kind it does not know,
+keeps working; one joining `token` text into an answer reads no field, so thinking
+marked by the `channel` field once kept for it would have been spliced into the answer.
+It has a `token`'s fields and comes off the same chunks, read through langchain's
+standard blocks as the turn log reads a reply's reasoning, so a piece with no text, a
+signature or redacted thinking, makes no event. **Inline `<think>…</think>` in text is
+left alone**: neither surface measured sent any (`findings.md`), and a splitter would
+guess at tags cut across chunks for a provider nobody runs. *(2026-12-08, #1325.)*
+
 **A `delegation_start` announces each delegation on every turn it is open in, and no
 event announces its end.** It is the delegation's own: `agent` is the subagent,
 `delegations` ends in its id, and `text` is what it was asked. It fires when the call
@@ -6380,6 +6390,12 @@ caller for correct behaviour and does nothing for whoever forgets it. **A subage
 is progress, not answer**: the streams keep the voices apart, and an extractor's notes are
 not what anybody redirected stdout for. `Progress` moved out of the driver rather than
 being copied, since two renderers would disagree about the next event kind. *(2026-09-04.)*
+
+**A model's thinking is progress, tagged where it starts.** `[main · thinking]`, or the
+subagent's name in place of `main`, at the seam, and `[main]` again where the answer
+begins, so it is never read as the answer. It never reaches stdout, and on one stream it
+does not count as the answer having streamed, so a model that thought but did not stream
+its answer still has the answer printed. *(2026-12-08, #1325.)*
 
 **Delegations side by side are held, and each prints whole as it finishes.** While two
 or more delegations with one parent chain are open, everything each says -- its prose
