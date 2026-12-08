@@ -37,6 +37,18 @@ def arguments(args: Mapping[str, Any]) -> str:
     return " ".join(f"{name}={_cut(repr(value), ARG_LIMIT)}" for name, value in args.items())
 
 
+def text_of(content: str | Sequence[Any]) -> str:
+    """A result's text, its text blocks a line each: LangChain's `.text` runs them
+    together, so a heading and the line under it would be saved as one."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(
+        one if isinstance(one, str) else one["text"]
+        for one in content
+        if isinstance(one, str) or (one.get("type") == "text" and isinstance(one.get("text"), str))
+    )
+
+
 def summary(tool: str, args: str, text: str, blocks: Sequence[Mapping[str, Any]] = ()) -> str:
     """The tool, its arguments and the first line of what it returned, then any of the
     result's `blocks` its saved copy, which is `text` alone, left out.
@@ -120,6 +132,18 @@ def expired_handle(row: LedgerEntry) -> str:
     return row_handle(row, f"expired, call {row.tool} again to see it")
 
 
+#: What the line naming a result's structured data opens with.
+DATA = "structured data:"
+
+#: How the name of a result's file of structured data ends.
+_STRUCTURED = ".structured.json"
+
+
+def data_line(path: str) -> str:
+    """The line above a result's id naming the file its structured data is in."""
+    return f"\n{DATA} {path}"
+
+
 def kept_text(text: str, number: str, size: int) -> bytes | None:
     """What a result's file holds, read back off `text`, the result as the conversation
     has it; `None` where that is not the whole result.
@@ -130,8 +154,16 @@ def kept_text(text: str, number: str, size: int) -> bytes | None:
     mark = stamp(number)
     if not text.endswith(mark):
         return None
-    content = text.removesuffix(mark).encode("utf-8")
-    return content if len(content) == size else None
+    body = text.removesuffix(mark)
+    # Read off the id rather than the row: an expired row no longer names the data file,
+    # and its result is still read back from the conversation.
+    named = re.compile(
+        rf"\n{re.escape(DATA)} [^\n]*/{re.escape(number)}-[^/\n]*{re.escape(_STRUCTURED)}\Z"
+    )
+    for held in (body, named.sub("", body)):
+        if len(content := held.encode("utf-8")) == size:
+            return content
+    return None
 
 
 #: deepagents' codes for a refused upload. A backend may answer its own words instead,
@@ -151,12 +183,22 @@ def unfiled(answer: Any) -> str:
 _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
+def _named(route: str, number: str, tool: str) -> str:
+    segment = _UNSAFE.sub("_", tool).strip("_")[:64] or "tool"
+    return f"{route}{number}-{segment}"
+
+
 def filed_at(route: str, number: str, tool: str, content: bytes) -> str:
     """Where a result is filed: `route`, the tool results folder, and a name led by its
     id, which is what the sweep and a `glob` for the id find it by."""
-    segment = _UNSAFE.sub("_", tool).strip("_")[:64] or "tool"
     try:
         json.loads(content)
     except ValueError:
-        return f"{route}{number}-{segment}.txt"
-    return f"{route}{number}-{segment}.json"
+        return f"{_named(route, number, tool)}.txt"
+    return f"{_named(route, number, tool)}.json"
+
+
+def structured_at(route: str, number: str, tool: str) -> str:
+    """Where a result's structured data is saved: beside its text, under the same name,
+    so the sweep, a rewind and a `glob` for the id take the two together."""
+    return f"{_named(route, number, tool)}{_STRUCTURED}"

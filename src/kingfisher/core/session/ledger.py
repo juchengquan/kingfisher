@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import json
 import threading
 from collections.abc import Sequence
 from dataclasses import replace
@@ -115,10 +116,15 @@ class Ledger:
         with self._lock:
             return entry_id(self.earlier.last + self._reserved) if self._reserved else None
 
-    def unkept(self, entry: LedgerEntry) -> LedgerEntry:
-        """Mark one entry as having no file, because the backend would not take it, and
-        hand back the entry as it now stands."""
-        bare = replace(entry, path=None, unkept=True)
+    def unkept(self, entry: LedgerEntry, *, structured: bool = False) -> LedgerEntry:
+        """Mark one entry as having no file, or with `structured` no file of structured
+        data, because the backend would not take it, and hand back the entry as it now
+        stands."""
+        bare = (
+            replace(entry, structured_path=None)
+            if structured
+            else replace(entry, path=None, unkept=True)
+        )
         with self._lock:
             self._entries[self._entries.index(entry)] = bare
         return bare
@@ -300,7 +306,9 @@ def sweep_results(  # noqa: PLR0913 -- by keyword, so no route is passed for a s
     A recorder's own names rather than whatever the folder holds: the agent's file
     tools are refused this folder, but its shell is not.
     """
-    named = ledger.earlier.paths | {e.path for e in entries if e.path}
+    named = ledger.earlier.paths | {
+        one for e in entries for one in (e.path, e.structured_path) if one
+    }
     unused = []
     # A row names a hidden result by where it was filed, so a result expired while its turn
     # was off the path is found there too.
@@ -328,22 +336,9 @@ def read_result(files: Any, number: str) -> Steps[str]:
 
     `ResultError` for an id no row has, and for a result kept nowhere.
     """
-    harness = HarnessFiles(files)
-    off_path = yield from read_off_path(harness)
-    row = (yield from read_ledger(harness, off_path)).row(number)
-    if row is None:
-        msg = f"no result {number} in this session"
-        raise ResultError(msg)
+    row, off_path = yield from _result_row(files, number)
     if row.path is not None:
-        hidden = f"{OFF_PATH_RESULTS_ROUTE}{PurePosixPath(row.path).name}"
-        # Both, the likelier first: a rewind that stopped moving it left it in either.
-        tried = (hidden, row.path) if row.turn in off_path else (row.path, hidden)
-        for where in tried:
-            (answer,) = yield reading(files, "download_files", [where])
-            if not answer.error and answer.content is not None:
-                return answer.content.decode("utf-8")
-        msg = f"{number}: {answer.error or 'no content'} at {row.path}"
-        raise ResultError(msg)
+        return (yield from _result_file(files, row, row.path, off_path)).decode("utf-8")
     logged = [
         from_record(line)
         for line in (yield from read_turn_log(HarnessFiles(files)))
@@ -360,4 +355,51 @@ def read_result(files: Any, number: str) -> Steps[str]:
     else:
         why = "it has no file"
     msg = f"{number} is kept nowhere: {why}, and the conversation no longer holds it whole"
+    raise ResultError(msg)
+
+
+def read_structured(files: Any, number: str) -> Steps[dict[str, Any]]:
+    """The structured data result `number`'s tool returned beside its text, from the file
+    its row names.
+
+    `ResultError` for an id no row has, for a result whose tool returned no structured
+    data, and for data kept nowhere.
+    """
+    row, off_path = yield from _result_row(files, number)
+    if row.structured_path is not None:
+        held = yield from _result_file(files, row, row.structured_path, off_path)
+        return json.loads(held)
+    if row.structured_size is None:
+        msg = f"{number} has no structured data: {row.tool} returned none"
+    elif row.expired_in is not None:
+        msg = f"{number}'s structured data is kept nowhere: it expired in turn {row.expired_in}"
+    else:
+        msg = f"{number}'s structured data is kept nowhere: the session's backend refused its file"
+    raise ResultError(msg)
+
+
+def _result_row(files: Any, number: str) -> Steps[tuple[LedgerEntry, frozenset[str]]]:
+    """Result `number`'s row, and the turns off the path; `ResultError` where no row has
+    the id."""
+    harness = HarnessFiles(files)
+    off_path = yield from read_off_path(harness)
+    row = (yield from read_ledger(harness, off_path)).row(number)
+    if row is None:
+        msg = f"no result {number} in this session"
+        raise ResultError(msg)
+    return row, off_path
+
+
+def _result_file(
+    files: Any, row: LedgerEntry, path: str, off_path: frozenset[str]
+) -> Steps[bytes]:
+    """What `row`'s file at `path` holds, wherever a rewind left it."""
+    hidden = f"{OFF_PATH_RESULTS_ROUTE}{PurePosixPath(path).name}"
+    # Both, the likelier first: a rewind that stopped moving it left it in either.
+    tried = (hidden, path) if row.turn in off_path else (path, hidden)
+    for where in tried:
+        (answer,) = yield reading(files, "download_files", [where])
+        if not answer.error and answer.content is not None:
+            return answer.content
+    msg = f"{row.id}: {answer.error or 'no content'} at {path}"
     raise ResultError(msg)

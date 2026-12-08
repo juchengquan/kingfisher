@@ -18,6 +18,24 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## A tool's structured data is kept beside its text, after #1326
+
+- **`LedgerEntry` has `structured_path` and `structured_size`**, both `None` where the
+  tool returned no structured data. A ledger written before this has neither, and reads
+  as `None`. `structured_path` names `/records/tool_results/<id>-<tool>.structured.json`,
+  which holds a `ToolResult`'s `structured_content`, a pair's artifact or an MCP tool's
+  `structuredContent`, as JSON; it is `None` again once the file expires or where the
+  backend refused it, and `structured_size` stays.
+- **`Session.structured(id)`** is new, `astructured` on an event loop, and
+  `kingfisher result --structured`: the data as a dict, or `ResultError` for a result with
+  none. `Session.result` is unchanged.
+- **A result's last line may be preceded by `structured data: <path>`**, and its line in
+  `<ledger_delta>` ends in the same. A deployment parsing either should allow for it.
+- **A result of several text pieces is saved with a newline between them**, where it was
+  saved run together, and is filed as it arrives.
+- **Two warnings are new**, `structured_content_dropped` and `structured_content_not_kept`;
+  `ports.md` has their fields. A sink filtering on event names may want them.
+
 ## A model's thinking streams as `reasoning`, after #1325
 
 - **A new kind, `reasoning`**, carries a model's thinking as it streams, with a `token`'s

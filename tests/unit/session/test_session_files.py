@@ -386,6 +386,26 @@ def test_the_command_prints_a_result_by_its_id_and_refuses_one_it_has_not(
     assert "ResultError: no result A-0009" in capsys.readouterr().err
 
 
+def test_the_command_prints_a_results_structured_data_as_json(at_the_command_line, capsys):
+    """Without the flag a person at a terminal has the text alone, and a row's data file
+    sits under `/records/`, where nothing else of theirs looks."""
+    _produced(at_the_command_line, "records/tool_results/A-0001-sales.structured.json",
+              '{"total":3}')
+    harness = at_the_command_line.workspace / "sessions" / "s" / HARNESS
+    harness.mkdir(parents=True, exist_ok=True)
+    entry = LedgerEntry(
+        id="A-0001", turn="t1", call="c1", run=None, role="main", tool="sales", args="",
+        access=None, size=7, path=None, summary="sales",
+        structured_path="/records/tool_results/A-0001-sales.structured.json",
+        structured_size=11,
+    )
+    rows = [json.dumps(asdict(entry)), json.dumps({"turn": "t1"})]
+    (harness / LEDGER_FILE).write_text("\n".join(rows) + "\n")
+
+    assert main(["result", "--structured", "--session", "s", "A-0001"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"total": 3}
+
+
 def test_the_command_refuses_a_name_that_is_not_an_artifact(at_the_command_line, capsys):
     """An `ArtifactError` the command does not catch exits 1, the code its help gives a
     turn that ran and stopped, with a traceback where the refusal belongs.

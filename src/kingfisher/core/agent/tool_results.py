@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+import json
+from collections.abc import Mapping
 from typing import Any
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
@@ -15,6 +17,7 @@ from langchain_core.tools import BaseTool, StructuredTool, Tool
 from langchain_core.tools.base import _get_runnable_config_param, _signature_parameters
 
 from kingfisher.core.definitions.tools.result import ToolResult, blocks
+from kingfisher.core.logged import warn
 
 PAIR = "content_and_artifact"
 
@@ -27,6 +30,35 @@ def as_pair(value: Any, *, declared: bool) -> Any:
     if isinstance(value, ToolResult):
         return blocks(value.content), value.structured_content
     return value if declared else (value, None)
+
+
+def structured_part(tool: Any, message: Any) -> dict[str, Any] | None:
+    """The structured data `message`, what `tool` answered, carries to keep, or `None`.
+
+    A `ToolResult`'s data, or a pair's artifact, as a JSON object: a value that is not one
+    is kept as `{"result": value}`, as MCP's own SDK wraps it. An MCP tool, which
+    LangChain marks with `metadata["mcp"]`, keeps only its artifact's
+    `structured_content`, whatever else LangChain adds beside it. An artifact JSON cannot
+    write is dropped with a warning, and the call goes on.
+    """
+    artifact = getattr(message, "artifact", None)
+    if artifact is not None and "mcp" in (getattr(tool, "metadata", None) or {}):
+        artifact = artifact.get("structured_content") if isinstance(artifact, Mapping) else None
+    if artifact is None:
+        return None
+    try:
+        # `allow_nan=False`: Python writes `NaN`, which no JSON reader takes back.
+        json.dumps(artifact, allow_nan=False)
+    except (TypeError, ValueError):
+        name = str(getattr(message, "name", None) or getattr(tool, "name", ""))
+        warn(
+            "structured_content_dropped",
+            f"the structured data {name} returned was dropped: JSON cannot write it",
+            tool=name,
+            call=getattr(message, "tool_call_id", None),
+        )
+        return None
+    return artifact if isinstance(artifact, dict) else {"result": artifact}
 
 
 def reporting(tool: BaseTool) -> BaseTool:
