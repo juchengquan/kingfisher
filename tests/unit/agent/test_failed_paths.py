@@ -8,6 +8,7 @@ the middleware alone: the spellings these rules are about are the composite's an
 from __future__ import annotations
 
 import asyncio
+import shutil
 import stat
 from typing import Any
 
@@ -71,6 +72,8 @@ def _answers(cfg, session_dir, *calls: tuple[str, dict[str, Any]]) -> dict[str, 
         "/memory/nope.md",
         "/skills/nope/SKILL.md",
         "/records/tool_results/nope.txt",
+        # A route's own root, which the composite hands its backend as `/`.
+        "/records",
         # The control: a path under no route, which was right all along.
         "/scratchpad/nope.txt",
     ],
@@ -92,6 +95,17 @@ def test_a_listing_that_misses_names_the_path_that_was_asked_for(cfg, session_di
     said = _answers(cfg, session_dir, ("ls", {"path": "/inputs/nowhere"}))
 
     assert "'/inputs/nowhere'" in said["0:ls"], said["0:ls"]
+
+
+def test_a_listing_of_a_route_whose_folder_is_missing_names_the_route(cfg, session_dir):
+    """`ls /` names every route whether its folder exists or not, and `ls /skills` with no
+    skills folder answered `Path '/': path_not_found`: MiniMax spent four calls on a path
+    it could not tell was wrong. Still `path_not_found`, which `off_path_results` matches."""
+    shutil.rmtree(cfg.definitions / "skills")
+
+    said = _answers(cfg, session_dir, ("ls", {"path": "/skills"}))
+
+    assert "Path '/skills': path_not_found" in said["0:ls"], said["0:ls"]
 
 
 @pytest.mark.parametrize(

@@ -18,6 +18,14 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## A failure at a route's own folder names it, after #1327
+
+- **A failed call naming a route's folder now answers with that folder.** `ls /skills`,
+  with no skills folder, answered `Path '/': path_not_found`, and `read_file /records`
+  `File '/' not found`; each now names `/skills` or `/records`, as #1053 already did for
+  a path inside a route. A deployment matching on the text of a failure sees the path the
+  model wrote. The backend's own errors are unchanged.
+
 ## A tool's structured data is kept beside its text, after #1326
 
 - **`LedgerEntry` has `structured_path` and `structured_size`**, both `None` where the
