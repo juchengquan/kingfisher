@@ -237,10 +237,6 @@ class RecorderMiddleware(AgentMiddleware):
         #: Where a result is written: this layout's `/records/tool_results/`, which the
         #: backend reaches through the records' route.
         self._tool_results_route = tool_results_route
-        #: The graph's offered tools, the only ones whose structured data is kept:
-        #: deepagents' `execute` carries its exit code as an artifact on every command.
-        #: Set by `standing_middleware`, where the graph's tools are known.
-        self.offered: frozenset[str] = frozenset()
 
     def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         number = self._reserved(request)
@@ -345,13 +341,11 @@ class RecorderMiddleware(AgentMiddleware):
         # Saved as the call returns, whatever the text's length, so the model can read it
         # in this turn: the conversation never holds it, to file it from later.
         data = (
-            structured_part(request.tool, answer.artifact, call=answer.tool_call_id)
-            if tool in self.offered
             # A program's calls, or a compiled subagent's, which no recorder saw. Under a
             # key, not bare: every data file holds an object.
-            else {"calls": kept}
+            {"calls": kept}
             if kept
-            else None
+            else structured_part(request.tool, answer.artifact, call=answer.tool_call_id)
         )
         held = None if data is None else _as_json(data)
         entry = LedgerEntry(

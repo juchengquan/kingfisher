@@ -6,6 +6,27 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+PAIR = "content_and_artifact"
+
+#: The `metadata` key a pair's tool sets to `True` to have its artifact kept as data for
+#: the model. One flat key beside LangChain's own `mcp`, so a tool written against
+#: LangChain alone needs no import of kingfisher to set it.
+DATA_MARK = "kingfisher_data"
+
+
+def artifact_is_data(tool: object) -> bool:
+    """Whether the artifact `tool` answers beside its content is data for the model: an MCP
+    tool's, which LangChain marks `metadata["mcp"]`, or a pair's that sets `DATA_MARK`.
+
+    Any other artifact is for the deployment's own code, as LangChain defines it: an exit
+    code, a pydantic model, a retriever's `Document`s.
+    """
+    metadata = getattr(tool, "metadata", None) or {}
+    if "mcp" in metadata:
+        return True
+    return getattr(tool, "response_format", None) == PAIR and metadata.get(DATA_MARK) is True
+
+
 #: The fields each MCP content piece must carry, by its `type`, all of them strings.
 _REQUIRED: Mapping[str, tuple[str, ...]] = {
     "text": ("text",),

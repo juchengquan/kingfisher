@@ -337,8 +337,8 @@ and its sentence says them again:
 | `scratch_folder_left` | a scratch run's folder could not be removed | `path`, `reason` |
 | `scratch_run_limit_failed` | your `ScratchRunLimit` raised | `kind`, `graph`, `error_type`, `error_at` |
 | `scratch_run_limit_not_a_bool` | your `ScratchRunLimit` answered neither `True` nor `False` | `kind`, `graph`, `answered` |
-| `structured_content_dropped` | structured data an offered tool returned could not be written as JSON, so none was kept; the call succeeded. `call` is `None` for a call inside a program or a compiled subagent | `tool`, `call` |
-| `structured_content_not_kept` | structured data a tool returned could not be saved beside its result | `tool`, `call`, `result`, `path`, `reason` |
+| `structured_content_dropped` | structured data a tool returned could not be written as JSON, so none was kept; the call succeeded. Only an MCP tool's or a pair's marked `metadata={"kingfisher_data": True}` can be dropped: a `ToolResult` refuses such data on the tool's first run, and an unmarked pair's artifact is never read as data. `call` is `None` for a call inside a program or a compiled subagent | `tool`, `call` |
+| `structured_content_not_kept` | structured data a tool returned could not be saved beside its result: a `ToolResult`'s, an MCP tool's or a marked pair's, never an unmarked pair's artifact | `tool`, `call`, `result`, `path`, `reason` |
 | `turn_file_not_copied` | a file a turn left could not be copied; `files.jsonl` says which and why | `folder` |
 | `turn_files_not_kept` | no file a turn left was copied, a listing having come back cut short | none |
 | `turn_files_unmarked` | the listing gave no checksum, size or time for files a turn left, so none could be told unchanged; once a turn | `folders` |

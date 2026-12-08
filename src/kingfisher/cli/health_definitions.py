@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
-from kingfisher import Config, Inventory
+from kingfisher import CapabilityError, Config, Inventory, SubagentError
 from kingfisher.core.config import SKILL_LOCKS_FILE
+from kingfisher.core.definitions.tools.catalogue import ToolError
+from kingfisher.core.definitions.tools.result import DATA_MARK, PAIR, artifact_is_data
+from kingfisher.core.definitions.tools.spec import reference
 
 from .check import Check
 
@@ -65,6 +69,36 @@ def _tool_references(found: Inventory) -> Iterator[Check]:
             f"{subject} names {', '.join(names)} by a path they have moved from",
             "update the definition, or drop the path and write the name alone",
         )
+
+
+def _tool_data(catalogue: Definitions) -> Iterator[Check]:
+    """The pairs whose artifact kingfisher does not keep, a subagent's own among them.
+
+    `ok`: LangChain's artifact is for the tool's own code, and most pairs mean it so. Said
+    because the one written for the model to read fails nowhere, and is read by nothing.
+    Left out where there is none, as nearly every deployment has. A tool that will not
+    load is its catalogue's row.
+    """
+    unkept: set[str] = set()
+    with suppress(ToolError, CapabilityError):
+        unkept.update(one.name for one in catalogue.tools.found if _unkept(one.tool))
+    with suppress(ToolError, CapabilityError, SubagentError):
+        for owner, bundle in catalogue.bundled_tools.items():
+            unkept.update(reference(owner, one.name) for one in bundle.found if _unkept(one.tool))
+    if not unkept:
+        return
+    count = "1 tool returns" if len(unkept) == 1 else f"{len(unkept)} tools return"
+    yield Check(
+        "tool data",
+        "ok",
+        f"{count} an extra value kingfisher does not keep: {', '.join(sorted(unkept))}",
+        f"return a ToolResult, or set metadata={{{DATA_MARK!r}: True}} on the tool, if "
+        f"the model should read it",
+    )
+
+
+def _unkept(tool: object) -> bool:
+    return getattr(tool, "response_format", None) == PAIR and not artifact_is_data(tool)
 
 
 def _subagent_references(found: Inventory) -> Iterator[Check]:
@@ -383,6 +417,7 @@ def checks(cfg: Config, found: Inventory, catalogue: Definitions) -> Iterator[Ch
     yield from _catalogues(found)
     yield from _tool_references(found)
     yield from _tool_names(found)
+    yield from _tool_data(catalogue)
     yield from _subagent_references(found)
     yield from _skill_entries(found)
     yield from _skill_locks(cfg, found)
