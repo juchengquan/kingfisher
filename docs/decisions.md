@@ -5523,6 +5523,22 @@ the graph, since there is nothing to compare. **Not mended by it:** a turn sayin
 re-checked what it could not, 1 of 5 before and 2 of 5 after. That is conduct, and the line
 states only the fact. *(2026-11-03.)*
 
+**A turn's message offers the scratchpad only to an agent that can write there.** Every
+message ended on `/scratchpad/ is yours to work in (from the shell, scratchpad).`, to an
+agent with no shell and no file tool too. On MiniMax-M3.1-Flash, an agent granted `eval`
+and one data tool spent a program searching `globalThis` for a shell in 2 runs of 8, and
+in 3 explained in its answer why it wrote no file. So the line goes whole to an agent
+holding `execute`; without its shell half, which spells the folder as the shell does, to
+one holding `write_file` or `edit_file` alone, the tools memory is saved with; and to no
+other. Not to the readers either, unmeasured: the line invites a write they cannot make.
+`eval` does not count, since a program calls only the file tools the turn grants, nor an
+offered tool, which may take no path. A turn granted everything, or on a graph the caller
+built, is told as before. The shorter line is a piece of its own,
+`turn/scratchpad_file_tools`, so a deployment that reworded `turn/scratchpad` keeps its
+wording wherever it was sent before. In the message still: told only in the system
+prompt, the agent passed the virtual path to `execute` 4 times in 10 (*The three
+lifetimes*, above). *(2026-12-08.)*
+
 **A turn tells a session another turn used by its conversation.** A refusal after the
 claim deletes a session this request made, and a listing that missed a session makes
 one already used look made; any pin found under the claim said otherwise (#1122). With

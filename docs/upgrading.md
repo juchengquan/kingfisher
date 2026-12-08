@@ -18,6 +18,19 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## A turn names the scratchpad only to an agent that can write there, after #1331
+
+- **A turn granted none of `execute`, `write_file` and `edit_file` no longer ends on the
+  scratchpad line.** Where it has nothing else to say, its message is the task and the
+  caller's note alone, with no piece credited to kingfisher in the turn log. That
+  includes every agent whose file has no `builtin_tools` line, which grants none. A turn
+  granted every tool, or on a graph you built, is unchanged.
+- **An agent holding `write_file` or `edit_file` but not `execute` is sent
+  `/scratchpad/ is yours to work in.`**, without the shell half, from a new piece,
+  `turn/scratchpad_file_tools`. A deployment that reworded `turn/scratchpad` keeps its
+  wording for an agent holding `execute`; `prompts/turn/scratchpad_file_tools.md` rewords
+  the shorter line, with the same `{{scratchpad}}` blank.
+
 ## A program may call a tool by the tool's own name, after #1330
 
 - **`tools.query_sales(...)` in a program `eval` runs now calls

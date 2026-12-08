@@ -268,3 +268,27 @@ def test_a_turn_is_told_which_tools_called_earlier_it_does_not_have(scripted):
 
     assert "Not available on this turn: ls." in told
     assert "Not available" not in _last_asked()
+
+
+@pytest.mark.parametrize(
+    ("tools", "told"),
+    [
+        ("[ls, read_file]", ""),
+        ("[write_file]", "\n\n/scratchpad/ is yours to work in."),
+        ("[execute]", "\n\n/scratchpad/ is yours to work in (from the shell, scratchpad)."),
+    ],
+    ids=["readers", "file tools", "shell"],
+)
+def test_a_turn_offers_the_scratchpad_only_to_an_agent_that_can_write_there(
+    scripted, tools, told
+):
+    """Told of a folder to work in, and of a shell, an agent on MiniMax-M3.1-Flash holding
+    neither searched for a shell in 2 runs of 8; one holding a file tool but no shell was
+    told of the shell all the same."""
+    _agents(scripted, LISTS.replace("[ls]", tools))
+    kf = Kingfisher(scripted, sessions=LocalSessions())
+    Scripted.script.append(AIMessage(content="done"))
+
+    kf.run(Request("go", agent="lists", session_id="s"))
+
+    assert _last_asked() == f"go{told}"
