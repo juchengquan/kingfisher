@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 # At run time, not under `TYPE_CHECKING`: langchain reads the annotation to inject it.
@@ -34,9 +35,11 @@ def _offers_eval(request: Any) -> bool:
 def _aliases(names: Iterable[str]) -> dict[str, str]:
     """Each name the runner shows a program only in camelCase, to the name it shows."""
     pairs = {name: _CAMEL.sub(lambda m: m.group(1).upper(), name) for name in names}
-    # A camelCase name that is another tool's own is that tool's, whichever the runner
-    # kept under it.
-    return {name: camel for name, camel in pairs.items() if camel != name and camel not in pairs}
+    # A camelCase name another tool has too, as its own or as its camelCase (`get_item`,
+    # `get-item`), holds whichever the runner kept last: an alias there could run the
+    # other tool, where none gives a plain `not a function`.
+    held = Counter(pairs.values())
+    return {name: camel for name, camel in pairs.items() if camel != name and held[camel] == 1}
 
 
 def _alias_prelude(pairs: Mapping[str, str]) -> str:

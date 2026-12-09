@@ -102,3 +102,42 @@ def test_the_record_keeps_the_program_the_model_wrote(named):
     assert not [one for one in kept if b"defineProperty" in one.read_bytes()]
     # The control: without it this passes against a session that kept no program at all.
     assert any(BOTH.encode() in one.read_bytes() for one in kept)
+
+
+SHARED = '''
+from langchain_core.tools import tool
+
+
+@tool("get_item")
+def by_underscore(key: str) -> str:
+    """One item, the first way."""
+    return "underscore"
+
+
+@tool("get-item")
+def by_hyphen(key: str) -> str:
+    """One item, the second way."""
+    return "hyphen"
+
+
+TOOLS = [by_underscore, by_hyphen]
+'''
+
+
+def test_no_alias_where_two_tools_share_a_camel_case_name(scripted):
+    """`tools.get_item(...)` running `get-item`, or the other way round: the runner keeps
+    one tool under `getItem` and says nothing, and an alias of each own name to it sent
+    one of the two to the wrong tool."""
+    tools_dir(scripted).mkdir(parents=True, exist_ok=True)
+    (tools_dir(scripted) / "items.py").write_text(SHARED, encoding="utf-8")
+    an_agent(scripted, builtin_tools="[eval]", tools="[get_item, get-item]")
+    start(scripted, "s")
+    cfg = replace(scripted, interpreter_enabled=True)
+
+    (answer,), _ = _run(
+        cfg,
+        "[typeof tools.get_item, typeof tools['get-item'], typeof tools.getItem].join(' ')",
+    )
+
+    # The control is the third: the runner did install the shared name.
+    assert _result(answer) == "undefined undefined function"
