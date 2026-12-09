@@ -1044,8 +1044,9 @@ nothing of it. **Run before the program, not put in front of it**: the sandbox r
 a program one statement to a line, so any text in front moves every line an error names.
 Run inside the tool, the call, its row, the turn log and the run log's `input_chars` are
 the model's own. The cost is a second evaluation, 0.4ms, an `eval` call. A name whose
-camelCase is another tool's name gets no alias, since the sandbox keeps one of the two
-there. The clean fix is the library registering both names itself, and this goes when it
+camelCase is another tool's name, or another tool's camelCase too (`get_item` and
+`get-item`), gets no alias, since the sandbox keeps one of the two there and says
+nothing: an alias could run the other tool. The clean fix is the library registering both names itself, and this goes when it
 does. *(2026-12-08, #1330.)*
 
 **The run-events record says the same, read off the callbacks rather than the stream.**
