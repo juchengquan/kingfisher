@@ -1448,6 +1448,8 @@ THIRD_PARTY: dict[str, frozenset[str]] = {
     # `langchain_anthropic` for one class: the prompt caching deepagents builds, which
     # `PromptCachingMiddleware` extends to take its slot by name. A model is still
     # named by its wire format, never imported.
+    # `pydantic` for one field: the `task` tool's arguments are a model of deepagents'
+    # own, and only a schema of its own changes the text of the brief it asks for.
     "core/agent": frozenset({
         "deepagents",
         "langchain",
@@ -1455,6 +1457,7 @@ THIRD_PARTY: dict[str, frozenset[str]] = {
         "langchain_core",
         "langchain_quickjs",
         "langgraph",
+        "pydantic",
     }),
     # Running a turn and keeping its conversation: the stream the graph emits and the
     # checkpointer it was built with. Not deepagents: the ledger read its backend and

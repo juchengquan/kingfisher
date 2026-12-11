@@ -27,7 +27,7 @@ from kingfisher.core.access import (
     refuse_ungranted_models,
 )
 from kingfisher.core.config import Config
-from kingfisher.core.definitions.agents.spec import AgentError, AgentSpec
+from kingfisher.core.definitions.agents.spec import AgentError, AgentSpec, Delegation
 from kingfisher.core.definitions.catalogue import Definitions
 from kingfisher.core.definitions.subagents import TASK_TOOL
 from kingfisher.core.definitions.subagents.spec import RunOn, SubagentSpec, opens_skills
@@ -82,6 +82,7 @@ from .middlewares.recorder import (
 )
 from .middlewares.standing import standing_middleware
 from .middlewares.step_budget import StepBudget
+from .middlewares.task_text import TaskTextMiddleware, available_agents
 from .models import (
     deployment_default,
     model_named,
@@ -433,6 +434,9 @@ def build_agent(  # noqa: PLR0912, PLR0913, PLR0915 -- the composition root: eac
         return RecorderMiddleware(ledger, backend, audiences, cfg.layout.tool_results_route)
 
     running, mark = _running(agent, cfg, capabilities.endpoints, model)
+    # The texts this definition writes its own delegation surface in. No agent, no
+    # texts: deepagents' own stand, as they do for every definition that writes none.
+    delegation = agent.delegation if agent is not None else Delegation()
     # Merged once, so an agent and its subagents select from one mapping, or a name would
     # mean different things one level apart.
     selectable = offered_middleware(middlewares or {}, roots.middlewares)
@@ -927,7 +931,11 @@ def build_agent(  # noqa: PLR0912, PLR0913, PLR0915 -- the composition root: eac
         as_subagent(
             SubagentSpec(
                 name=GENERAL_PURPOSE_SUBAGENT["name"],
-                description=GENERAL_PURPOSE_SUBAGENT["description"],
+                # The agent's own words for its helper, where it wrote any: deepagents'
+                # text otherwise. The helper a subagent holds is that subagent's own,
+                # and keeps deepagents' text, which is where this one is read.
+                description=delegation.general_purpose
+                or GENERAL_PURPOSE_SUBAGENT["description"],
                 system_prompt=GENERAL_PURPOSE_SUBAGENT["system_prompt"],
                 builtin_tools=ALL,
                 tools=ALL,
@@ -975,5 +983,15 @@ def build_agent(  # noqa: PLR0912, PLR0913, PLR0915 -- the composition root: eac
         limit=run_limit,
         hands_to_compiled=any("runnable" in spec for spec in supplied),
     )
+    # The agent's own `task` tool, described as the definition describes it. On this
+    # graph alone: a subagent's `task` tool is its own, and deepagents' text stays.
+    if delegation.task_tool or delegation.task_brief:
+        middleware.append(
+            TaskTextMiddleware(
+                description=delegation.task_tool or None,
+                brief=delegation.task_brief or None,
+                agents=available_agents(supplied),
+            )
+        )
 
     return assemble(surface.carried, permitted)

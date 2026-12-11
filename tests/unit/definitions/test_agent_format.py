@@ -530,3 +530,66 @@ def test_the_two_kinds_declare_the_unaudienced_axes_differently():
         assert theirs.models is None, "a subagent names its own model or inherits one"
         assert theirs.memory is None, "memory is the agent's to decline, not a subagent's"
         assert said.endpoints == ALL and theirs.endpoints == ALL, "no audience reaches these"
+
+
+# -- the texts an agent writes its own delegation in -------------------------
+
+#: A definition that writes all three, as the format reads them.
+DELEGATION = """name: plain
+description: d
+system_prompt: |
+  You work.
+delegation:
+  task_tool: |
+    Hand one job to {available_agents}.
+  task_brief: |
+    What the helper must bring back.
+  general_purpose: |
+    A helper of your own.
+"""
+
+
+def test_the_three_texts_are_read_as_written():
+    """A definition's own words for its `task` tool, its brief and its helper, read
+    whole: the brief is a paragraph, and a line of it would be a different instruction.
+    """
+    spec = _read(DELEGATION, "plain.yaml")
+
+    assert spec.delegation.task_tool == "Hand one job to {available_agents}."
+    assert spec.delegation.task_brief == "What the helper must bring back."
+    assert spec.delegation.general_purpose == "A helper of your own."
+
+
+def test_a_definition_that_writes_none_of_them_has_none():
+    """The fallback is empty, not deepagents' own text carried in the spec: the text
+    belongs to the library, and a spec that held a copy of it would drift from it.
+    """
+    spec = _read(MINIMAL, "plain.yaml")
+
+    assert spec.delegation.task_tool == ""
+    assert spec.delegation.task_brief == ""
+    assert spec.delegation.general_purpose == ""
+
+
+def test_a_task_description_without_the_agents_it_may_call_is_refused():
+    """A `task` description that lists nobody tells the model it may call nobody, and
+    the tool is then reached by no name the model can read.
+    """
+    with pytest.raises(AgentError, match=r"\{available_agents\}"):
+        _read(MINIMAL.rstrip() + "\ndelegation:\n  task_tool: Hand it on.\n", "plain.yaml")
+
+
+def test_an_unknown_field_in_the_block_is_refused():
+    """A misspelt key would leave the text deepagents' own, so the agent would be
+    described in words the definition meant to replace.
+    """
+    with pytest.raises(AgentError, match="task_breif"):
+        _read(MINIMAL.rstrip() + "\ndelegation:\n  task_breif: A brief.\n", "plain.yaml")
+
+
+def test_a_block_that_is_not_a_mapping_is_refused():
+    """A list of texts is not a block of them, and reading it as one would silently
+    drop every text it held.
+    """
+    with pytest.raises(AgentError, match="must be a mapping"):
+        _read(MINIMAL.rstrip() + "\ndelegation:\n  - A brief.\n", "plain.yaml")

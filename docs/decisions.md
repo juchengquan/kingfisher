@@ -470,6 +470,29 @@ helper it is handed no tool objects off the probe: its stack's own file tools se
 the agent's objects would hand it the agent's to-do list. Not taken: a switch for a
 deployment, which nothing has asked for. *(2026-10-29.)*
 
+**An agent writes the words its own delegation is described in, and each reaches that
+graph alone.** deepagents fixes three texts for every agent: the `task` tool's
+description, the text of the brief its `description` argument asks for, and the
+`general-purpose` helper's description. A `delegation:` block writes each of them in the
+definition's own words, and a text left out keeps deepagents' own -- so a block naming
+only `general_purpose` changes the helper's line and nothing else.
+
+The `task` tool is rewritten in the model's view only: the tool node keeps deepagents'
+tool, so a call the model writes is dispatched and validated as deepagents wrote it, and
+the brief is a schema of its own over deepagents' arguments rather than a new tool.
+Building kingfisher's own `SubAgentMiddleware` to write the description was not taken:
+that skips the per-spec processing deepagents does on every subagent it is given. The
+listing the description holds is computed by kingfisher from the same specs deepagents
+lists them from, in the same order and the same words, so a description written over
+`{available_agents}` says what the tool beside it says -- and that placeholder is
+required, a description without it telling the model nothing about whom it may call.
+
+Each text reaches only the definition that wrote it: a subagent's own `task` tool keeps
+deepagents' text, and so does the `general-purpose` a subagent holds. Nothing is
+inherited, and the block is on the agent format alone -- a subagent has no delegation of
+its own to describe. `{available_agents}` is substituted, not formatted, so a brace
+elsewhere in a definition's own text is its own. *(2026-12-11.)*
+
 **A subagent name nothing answers to is reported, not refused at load.** It loads, the
 run reaching it refuses it, and `kingfisher list` names who wrote it and exits 1.
 Refusing at load, as a helper listed without `task` is, was not taken: that shape cannot

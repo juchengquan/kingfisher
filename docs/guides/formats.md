@@ -290,6 +290,7 @@ advice too.
 | `model` | optional | One entry in your `models.yaml`. Unset runs the `default:` there. A list is refused |
 | `memory` | optional | `false` to run without the memory file on a deployment that wired one |
 | `interrupt_on` | optional | Tools whose every call stops for a person before it runs — see [Approval gates](#approval-gates) |
+| `delegation` | optional | The words this agent's own delegation is described in — the `task` tool, the brief it carries, and the `general-purpose` helper. See [Delegation](#delegation--the-words-your-agent-delegates-in) |
 | `metadata` | optional | A mapping of your own keys. Nothing in a run reads it — it is for whatever loads the catalogue |
 | `source_ids` | optional | Who may run this agent. Unset means everyone. Also the default audience for everything it lists — see [Access](#access--source_ids-in-the-definitions) |
 
@@ -352,6 +353,53 @@ each agent activates, which is that list rather than the chain below it.
 refuses. **Anything below it that cannot run is left out and reported** — which
 is what lets a freshly seeded deployment run at all when one subagent names a
 model you have not set up.
+
+### Delegation — the words your agent delegates in
+
+deepagents writes three texts for every agent and fixes them the same way for all of
+them: the description of the `task` tool, the text of the brief the tool's
+`description` argument asks for, and the description of the `general-purpose`
+helper. A `delegation:` block writes them in the agent's own words:
+
+```yaml
+name: orchestrator
+description: Hires out one piece of work at a time.
+system_prompt: |
+  Hand each piece of work to a subagent and relay what it says.
+builtin_tools: ["*"]
+delegation:
+  task_tool: |
+    Hand one piece of the work to a subagent.
+
+    {available_agents}
+
+    Give it the whole of that piece, not a slice of it, and say what it should
+    hand back.
+  task_brief: |
+    What the subagent is to do, in enough detail to do it without asking, and
+    what it should return.
+  general_purpose: |
+    A general-purpose helper with your own tools. Give it the full detail of
+    one question, and say what it should return.
+```
+
+Each of the three is optional, and a text left out keeps deepagents' own — so a
+block naming only `general_purpose` changes the helper's line and nothing else.
+
+`task_tool` must hold `{available_agents}`, where kingfisher lists the agents this
+one may call, in the order and the words deepagents would list them in. A
+description without it tells the model nothing about whom it may call, so the
+definition is refused rather than built. Only that one placeholder is filled in;
+a brace anywhere else in the text is the text's own.
+
+The texts reach this definition's graph alone. A subagent's own `task` tool keeps
+deepagents' text, and so does the `general-purpose` helper a subagent holds —
+only the agent's own helper takes the agent's words.
+
+Only the model's view of the tool changes: the tool is deepagents', so a call the
+model writes is dispatched and validated as deepagents wrote it.
+`kingfisher prompt --agent <name> --tell ...` prints the tool as the model is
+shown it, description and all.
 
 ### Approval gates
 
