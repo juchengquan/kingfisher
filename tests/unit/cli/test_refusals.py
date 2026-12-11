@@ -84,6 +84,13 @@ def an_agent_gating_tools_as_a_mapping(cfg):
     )
 
 
+def an_agent_writing_a_task_description_naming_nobody(cfg):
+    _write(
+        _root(cfg, "agents") / "a.yaml",
+        "name: a\ndescription: d\nsystem_prompt: |\n  Go.\ndelegation:\n  task_tool: Hand it on.\n",
+    )
+
+
 def a_prompt_written_so_it_reflows(cfg):
     _write(
         _root(cfg, "subagents") / "s.yaml",
@@ -329,6 +336,8 @@ REFUSALS: dict[str, Refusal] = {
         1, defect=an_agent_that_cannot_call_its_subagents),
     "core/definitions/agents/spec.py::_gated_tools": Refusal(
         2, defect=an_agent_gating_tools_as_a_mapping),
+    "core/definitions/agents/spec.py::_delegation": Refusal(
+        2, defect=an_agent_writing_a_task_description_naming_nobody),
     # Raises the error class it was handed, which is how it stayed out of the first
     # version of the rule below.
     # The walk both kinds' definition roots are read by. A subagent catalogue reaches

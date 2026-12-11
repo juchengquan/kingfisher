@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -40,8 +40,21 @@ KNOWN: frozenset[str] = frozenset(
         "metadata",
         "source_ids",
         "interrupt_on",
+        "delegation",
     }
 )
+
+#: The fields a `delegation:` block defines. Any other key is refused, not ignored: a
+#: `task_breif:` would leave the brief deepagents' own, so the agent would be described
+#: in words the definition meant to replace.
+DELEGATION_KNOWN: frozenset[str] = frozenset(
+    {"task_tool", "task_brief", "general_purpose"}
+)
+
+#: Where deepagents' own `task` tool description holds the agents it may call, and where
+#: a definition writing its own description must hold them too: a description without it
+#: tells the model nothing about whom it may call.
+AVAILABLE_AGENTS = "{available_agents}"
 
 #: Fields other formats define that this one declines, each with the reason, which the
 #: generic "unknown field" refusal would misstate as not done yet.
@@ -66,6 +79,28 @@ REFUSED: Mapping[str, str] = MappingProxyType(
 
 
 @dataclass(frozen=True, kw_only=True)
+class Delegation:
+    """The three texts deepagents writes for every agent, as one definition's own.
+
+    Each is empty where the definition leaves it out, and an empty one means deepagents'
+    own text is used unchanged. None of them is inherited: each reaches the graph of the
+    definition that wrote it, and no other.
+    """
+
+    #: The `task` tool's own description, as the model is shown it. Must hold
+    #: `{available_agents}`, where the agents this one may call are listed.
+    task_tool: str = ""
+
+    #: The text of the `task` tool's `description` argument: what the brief it carries is
+    #: asked to say.
+    task_brief: str = ""
+
+    #: The `general-purpose` helper's description, as this agent's own `task` tool lists
+    #: it. The helper a subagent holds is that subagent's own, and keeps deepagents' text.
+    general_purpose: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
 class AgentSpec(SpecBase):
     """One agent, once its definition has been read."""
 
@@ -77,6 +112,10 @@ class AgentSpec(SpecBase):
     #: over shell commands can be phrased around (`x=rm; $x -rf`), and a gate that can be
     #: is worse than none. Not on `SpecBase`: a subagent inherits its parent's.
     interrupt_on: tuple[str, ...] = ()
+
+    #: The texts this agent's own delegation surface is written in. Not on `SpecBase`: a
+    #: subagent has no delegation of its own to describe.
+    delegation: Delegation = field(default_factory=Delegation)
 
     def declares(self, held: frozenset[str] | None = None) -> Capabilities:
         """What this agent holds, as the narrowing a request is clamped by.
@@ -160,6 +199,33 @@ def parse(document: Mapping[str, object], source: Path) -> AgentSpec:
         memory=read.flag(document.get("memory"), key="memory"),
         metadata=read.mapping(document.get("metadata"), key="metadata"),
         interrupt_on=_gated_tools(document.get("interrupt_on"), read),
+        delegation=_delegation(document.get("delegation"), read),
+    )
+
+
+def _delegation(written: object, read: fields.Reader) -> Delegation:
+    """The three texts, each falling back to deepagents' own where it is left out."""
+    block = read.mapping(written, key="delegation")
+    unknown = sorted(str(one) for one in block if one not in DELEGATION_KNOWN)
+    if unknown:
+        msg = (
+            f"{read.source}: delegation has no field {', '.join(repr(one) for one in unknown)}; "
+            f"it takes {', '.join(sorted(DELEGATION_KNOWN))}"
+        )
+        raise read.error(msg)
+    task_tool = fields.text(block.get("task_tool"))
+    if task_tool and AVAILABLE_AGENTS not in task_tool:
+        msg = (
+            f"{read.source}: delegation.task_tool must hold {AVAILABLE_AGENTS}, where the "
+            f"agents this one may call are listed. A description without it tells the "
+            f"model nothing about whom it may call, and the tool then names no agent "
+            f"the model can reach"
+        )
+        raise read.error(msg)
+    return Delegation(
+        task_tool=task_tool,
+        task_brief=fields.text(block.get("task_brief")),
+        general_purpose=fields.text(block.get("general_purpose")),
     )
 
 
