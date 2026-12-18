@@ -431,10 +431,22 @@ def test_a_merge_key_overriding_what_it_merges_is_not_a_repeat():
 
 
 @pytest.mark.skipif(not yaml.__with_libyaml__, reason="PyYAML built without libyaml")
-def test_definitions_are_parsed_by_libyaml_where_pyyaml_has_it():
+def test_definitions_are_parsed_by_libyaml_where_pyyaml_has_it(monkeypatch):
     """A loader back on the pure-Python parser, which made every build about twice as slow
-    for a downstream that reads its definitions at each worker's start."""
+    for a downstream that reads its definitions at each worker's start. The prompt check
+    parses each file a second time, and stayed on it after #1337 moved the first."""
     assert issubclass(documents._Unrepeated, yaml.CSafeLoader)
+    composed, compose = [], yaml.compose
+
+    def spied(text, Loader=yaml.Loader):  # noqa: N803 -- PyYAML's own keyword
+        composed.append(Loader)
+        return compose(text, Loader=Loader)
+
+    monkeypatch.setattr(yaml, "compose", spied)
+    written = DefinitionText("name: x\nsystem_prompt: |\n  Go.\n", Path("x.yaml"))
+    documents.fields_of(written, ValueError)
+
+    assert composed == [yaml.CSafeLoader]
 
 
 @pytest.mark.parametrize("field", ["name", "description", "system_prompt"])
