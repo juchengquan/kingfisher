@@ -112,6 +112,31 @@ def test_two_catalogues_may_each_hold_a_package_of_the_same_name(tmp_path):
     assert b.invoke({"x": ""}) == "wsB", "the second package resolved the first one's helper"
 
 
+def test_a_package_read_again_runs_its_changed_helper(tmp_path):
+    """Python keeps a submodule by name, so without clearing it a second read ran the
+    new `__init__` over the helper as it was the first time."""
+    pkg = tmp_path / "research"
+    pkg.mkdir(parents=True)
+    (pkg / "probe.py").write_text(
+        "from langchain_core.tools import tool\n"
+        "from .client import SEED\n\n"
+        "@tool\ndef probe(x: str) -> str:\n"
+        '    """Which helper."""\n'
+        "    return SEED\n",
+        encoding="utf-8",
+    )
+    (pkg / "__init__.py").write_text(
+        "from .probe import probe\n\nTOOLS = [probe]\n", encoding="utf-8"
+    )
+    (pkg / "client.py").write_text("SEED = 'first'\n", encoding="utf-8")
+    assert LocalToolRepository(tmp_path).found[0].tool.invoke({"x": ""}) == "first"
+
+    (pkg / "client.py").write_text("SEED = 'second'\n", encoding="utf-8")
+
+    again = LocalToolRepository(tmp_path).found[0].tool
+    assert again.invoke({"x": ""}) == "second", "the second read ran the old helper"
+
+
 def test_a_package_must_still_declare_its_exports(tmp_path):
     """Declared, never inferred -- the same rule a flat module follows."""
     pkg = tmp_path / "research"
