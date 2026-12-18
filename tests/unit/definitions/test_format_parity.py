@@ -430,6 +430,13 @@ def test_a_merge_key_overriding_what_it_merges_is_not_a_repeat():
     }
 
 
+@pytest.mark.skipif(not yaml.__with_libyaml__, reason="PyYAML built without libyaml")
+def test_definitions_are_parsed_by_libyaml_where_pyyaml_has_it():
+    """A loader back on the pure-Python parser, which made every build about twice as slow
+    for a downstream that reads its definitions at each worker's start."""
+    assert issubclass(documents._Unrepeated, yaml.CSafeLoader)
+
+
 @pytest.mark.parametrize("field", ["name", "description", "system_prompt"])
 @pytest.mark.parametrize("kind", sorted(FORMATS))
 def test_a_required_field_written_as_a_list_or_mapping_is_refused(kind, field):

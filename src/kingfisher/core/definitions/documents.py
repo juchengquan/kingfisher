@@ -55,7 +55,16 @@ def documents_in(
     return found
 
 
-class _Unrepeated(yaml.SafeLoader):
+# libyaml's parser, about seven times faster, where PyYAML was built with it: every
+# definition is parsed on every build.
+# The checker is shown one: what `_Unrepeated` overrides is `SafeConstructor`'s, in both.
+if TYPE_CHECKING:
+    _SafeLoader = yaml.SafeLoader
+else:
+    _SafeLoader = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
+
+
+class _Unrepeated(_SafeLoader):
     """`SafeLoader`, refusing a key written twice in one mapping, at any depth.
 
     YAML keeps the last of two, so a second `source_ids: ["*"]` would open a definition
