@@ -140,7 +140,7 @@ def fields_of(definition: DefinitionText, error: type[ValueError]) -> dict[str, 
 def require_literal_prompt(text: str, source: Path, error: type[ValueError]) -> None:
     """Refuse any text of a `system_prompt`, short or long, written in a style that reflows
     it."""
-    node = yaml.compose(text)
+    node = yaml.compose(text, Loader=_SafeLoader)
     if not isinstance(node, yaml.MappingNode):  # pragma: no cover -- decode checked
         return
     for where, value in _prompt_texts(node):
