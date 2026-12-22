@@ -29,6 +29,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+def _in_shell(backend: Any, route: str) -> str:
+    """The folder `backend`'s shell finds `route` at: what the shell declares for it in
+    `shell_paths`, or the route with its leading slash dropped."""
+    # Off the shell, as kingfisher reads `shell_prompt`: a composite forwards no attribute.
+    shell = backend.default if isinstance(backend, CompositeBackend) else backend
+    declared = getattr(shell, "shell_paths", None) or {}
+    return declared.get(route, route.lstrip("/")).rstrip("/")
 
 
 def execution_support(make: Callable[[], Any]) -> None:
@@ -46,16 +53,15 @@ def route_coverage(make: Callable[[], Any]) -> None:
 
 
 def filesystem_consistency(make: Callable[[], Any]) -> None:
-    """The promise kingfisher's shell prompt makes the model, and the one nothing else tests.
+    """What the file tools write the shell reads, and the other way round.
 
-    *"A virtual path becomes a shell path by putting that variable in front of it, slash
-    included, and nothing in the workspace is out of the shell's reach"* -- written in a
-    table the model reads every turn. Spelt relative here, since a deployment copying
-    this check has a shell that need not export the variable. A backend routing a path
-    somewhere the shell cannot follow leaves the agent able to read its inputs and unable
-    to run anything over them, and the only symptom is a confused model. Both
-    directions, because they fail separately: a route the shell cannot see, and a shell
-    whose writes the tools cannot find.
+    At the path the shell declares for the folder in `shell_paths`, or the virtual path
+    with its leading slash dropped where it declares none: relative, since a deployment
+    copying this check has a shell that need not export `KINGFISHER_SESSION_ROOT`. A
+    backend routing a path somewhere the shell cannot follow leaves the agent able to read
+    its inputs and unable to run anything over them, and the only symptom is a confused
+    model. Both directions, because they fail separately: a route the shell cannot see,
+    and a shell whose writes the tools cannot find.
 
     **The content and the filename are different tokens, and that is not tidiness.**
     Written with one token for both, `cat` failing prints the path it could not find
@@ -67,28 +73,31 @@ def filesystem_consistency(make: Callable[[], Any]) -> None:
         return
     body, name = uuid4().hex, uuid4().hex
     outputs = cfg.layout.outputs_route
-    for virtual, write in (
-        (f"{outputs}{name}-tools.txt", lambda path: backend.write(path, body)),
+    folder = _in_shell(backend, outputs)
+    for file, write in (
+        (f"{name}-tools.txt", lambda virtual, _: backend.write(virtual, body)),
         (
-            f"{outputs}{name}-shell.txt",
-            lambda path: backend.execute(f"printf %s {body} > {path.lstrip('/')}"),
+            f"{name}-shell.txt",
+            lambda _, inside: backend.execute(f'printf %s {body} > "{inside}"'),
         ),
     ):
-        write(virtual)
-        seen = backend.execute(f"cat {virtual.lstrip('/')}")
+        virtual, inside = f"{outputs}{file}", f"{folder}/{file}"
+        write(virtual, inside)
+        seen = backend.execute(f'cat "{inside}"')
         if body not in (seen.output or ""):
             msg = (
                 f"{virtual} does not hold what was written to it when the shell reads "
-                f"it as {virtual.lstrip('/')}: got {seen.output!r} (exit "
-                f"{seen.exit_code}). The agent is told the two are one filesystem"
+                f"it as {inside}: got {seen.output!r} (exit {seen.exit_code}). The two "
+                f"have to be one file: a shell that finds {outputs} somewhere else "
+                "declares where in `shell_paths`"
             )
             raise AssertionError(msg)
         result = backend.read(virtual)
         if body not in ((result.file_data or {}).get("content", "")):
             msg = (
                 f"{virtual} does not hold what was written to it when the file tools "
-                f"read it: got {result.error or result.file_data!r}. The agent is told "
-                "the two are one filesystem"
+                f"read it, and the shell knows it as {inside}: got "
+                f"{result.error or result.file_data!r}. The two have to be one file"
             )
             raise AssertionError(msg)
 
@@ -137,6 +146,10 @@ def shell_denied(make: Callable[[], Any]) -> None:
     was told the shell was refused a folder it could take in two commands. The `chmod`
     is allowed to fail: on a backend that has none, or where something else refuses
     it, what is asserted is still only the file afterwards.
+
+    Written where the shell declares each folder in `shell_paths`. A folder it finds
+    somewhere else and does not declare is written at a path that is not there, which
+    passes having tried nothing.
     """
     cfg, backend = make()
     if why_no_shell(backend) is not None:
@@ -150,11 +163,11 @@ def shell_denied(make: Callable[[], Any]) -> None:
     ):
         kept, fresh = f"{route}{token}-kept", f"{route}{token}-fresh"
         backend.upload_files([(kept, b"as written")])
-        here = route.strip("/")
-        for path in (kept, fresh):
-            inside = path.lstrip("/")
+        here = _in_shell(backend, route)
+        for file in (f"{token}-kept", f"{token}-fresh"):
+            inside = f"{here}/{file}"
             backend.execute(
-                f"chmod u+w {here} {inside} 2>/dev/null; printf %s {token} > {inside}"
+                f'chmod u+w "{here}" "{inside}" 2>/dev/null; printf %s {token} > "{inside}"'
             )
         after_kept, after_fresh = backend.download_files([kept, fresh])
         if after_kept.content != b"as written" or after_fresh.error is None:

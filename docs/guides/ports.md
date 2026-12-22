@@ -247,6 +247,23 @@ Things to know:
   A command that fails on a file-tool path is answered with the path spelt from the
   variable, on such a shell only. A `session_root` that is not a `str` is refused,
   naming your shell's class.
+- **Where your shell finds a session folder outside the folder it starts in, declare it
+  for the checks too**, with `shell_paths` on the shell, from the folder's route to where
+  the shell finds it:
+
+  ```python
+  class MySandbox(BaseSandbox):
+      shell_prompt = SANDBOX
+      shell_paths = {"/outputs/": "/mnt/my/outputs/app/"}
+  ```
+
+  `filesystem_consistency` and `shell_denied`, in `tests/checks/backend.py`, drive the
+  shell at that path, and at the route without its leading slash for a folder you leave
+  out. List every folder that is somewhere else, `/inputs/`, `/records/` and `/.harness/`
+  included: `shell_denied` passes for one you leave out, having written where nothing is.
+  The path goes to the shell inside double quotes, so it may start with a variable the
+  shell sets. Only the checks read this: the agent is told by your `ShellPrompt`, and
+  nothing compares the two, so build both from one value.
 - **deepagents' list of this host's paths is kept only for a shell on this host.**
   deepagents adds a "Shell paths vs. virtual paths" section giving each routed folder's
   path here. It stays for kingfisher's own shell and for a runner whose `local` is
@@ -1314,7 +1331,8 @@ carries a [`ShellPrompt`](#shellprompt--what-the-agent-is-told-about-your-shell)
 whatever that says is taken at its word. Say a virtual path becomes a shell path by
 dropping its leading slash, and route one somewhere the shell cannot follow, and the
 agent can read its inputs and run nothing over them, with a confused model as the
-only symptom.
+only symptom. A shell that reaches a folder at some other path declares it in
+`shell_paths`, and the checks are run there.
 
 **deepagents' own folders have to sit under `/scratchpad/`.** Its summarizer would save
 the conversation it replaces under the composite's `artifacts_root`, as

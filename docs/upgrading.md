@@ -18,6 +18,18 @@ only the first two items of the checklist, and the sections titled *after #667* 
 #617* or later apply to you, and *after #784* names every change since the work that
 replaced the four layers began.
 
+## The backend checks follow the path your shell declares, after #1339
+
+- **A shell that finds a session folder somewhere other than its route without the slash
+  says so in `shell_paths`**, such as `{"/outputs/": "/mnt/my/outputs/app/"}`, beside
+  `shell_prompt` on the shell. `filesystem_consistency` failed such a backend whatever its
+  prompt said, so a suite leaving that check out can run it again. A shell declaring
+  nothing is checked as before.
+- **Declare `/inputs/`, `/records/` and `/.harness/` too, where they are somewhere else.**
+  `shell_denied` wrote at the route without its slash, so it passed such a shell without
+  trying the folder, and may now find one the shell can write.
+- **A copy of `tests/checks/backend.py` needs copying again**; the package is unchanged.
+
 ## A pair's artifact is data only where its tool says so, after #1332
 
 - **A tool declaring `response_format="content_and_artifact"` no longer keeps its
