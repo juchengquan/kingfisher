@@ -4897,6 +4897,19 @@ judged by the same rule. The correction on a missed path follows the same root i
 of `ShellPrompt.starts_in_session`, which could be claimed without exporting the
 variable the correction names, and which nothing else read, so it went. *(2026-10-21.)*
 
+**A shell declares where it finds a folder in `shell_paths`, for the checks alone.** The
+backend kit drove every shell at the virtual path with its slash dropped, which is what
+kingfisher's own shell promises and nobody else's. A deployment whose shell found
+`/outputs/` on another mount, and said so in its `ShellPrompt`, failed
+`filesystem_consistency`; and `shell_denied`, writing where nothing was, passed a shell
+that could overwrite the caller's `/inputs` -- measured on a composite of that shape. Both
+now read the attribute, and a shell declaring nothing is checked as before. On the shell,
+beside `shell_prompt` and `session_root`, and not a field of `ShellPrompt`: nothing in the
+library reads it, which is what `starts_in_session` went for, and a `ShellPrompt` handed
+to `LocalSessions` is one for every session, where a path may be each session's own. The
+kit does not look for the path in the wording, since a deployment may set a part to `""`
+and say it elsewhere, or spell it with a variable. *(2026-12-22.)*
+
 **deepagents' host paths reach only a shell on this host.** deepagents appends a section
 giving each routed folder's host path to any shell of its local class, which kingfisher's
 is whatever runner it holds -- so an agent whose commands ran elsewhere was told paths only

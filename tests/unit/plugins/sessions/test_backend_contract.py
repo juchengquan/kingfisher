@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Any, cast
 
 import pytest
-from deepagents.backends import CompositeBackend
+from deepagents.backends import CompositeBackend, FilesystemBackend, LocalShellBackend
 from deepagents.backends.protocol import BackendProtocol, ReadResult, WriteResult
 
 from kingfisher.core.layout import DEFAULT_LAYOUT, SCRATCH_ROUTE, Layout
@@ -25,6 +25,7 @@ from tests.checks.backend import (
     own_copies,
     route_coverage,
     scratch_runs,
+    shell_denied,
 )
 
 
@@ -150,8 +151,58 @@ def test_a_shell_that_cannot_see_what_the_tools_wrote_is_caught(cfg, session_dir
         layout=DEFAULT_LAYOUT,
     )
 
-    with pytest.raises(AssertionError, match="one filesystem"):
+    with pytest.raises(AssertionError, match="have to be one file"):
         filesystem_consistency(lambda: (cfg, blind))
+
+
+def _mounted_elsewhere(tmp_path, shell_paths: dict[str, str] | None) -> CompositeBackend:
+    """A backend whose shell starts in a scratch folder and finds every session folder
+    outside it, declaring `shell_paths` or, for `None`, nothing."""
+
+    class Elsewhere(LocalShellBackend):
+        pass
+
+    if shell_paths is not None:
+        Elsewhere.shell_paths = shell_paths
+    routes = {}
+    for folder in ("outputs", "inputs", "records", ".harness"):
+        (tmp_path / "my app" / folder).mkdir(parents=True)
+        routes[f"/{folder}/"] = FilesystemBackend(
+            root_dir=tmp_path / "my app" / folder, virtual_mode=True
+        )
+    (tmp_path / "scratch").mkdir()
+    shell = Elsewhere(root_dir=tmp_path / "scratch", virtual_mode=True, inherit_env=True)
+    return CompositeBackend(default=shell, routes=routes)
+
+
+def test_a_shell_is_checked_at_the_path_it_declares(cfg, tmp_path):
+    """A shell finding `/outputs/` outside its working folder failed the check for a
+    dropped slash its prompt never told the agent to drop."""
+    declared = {"/outputs/": f"{tmp_path}/my app/outputs/"}
+    backend = _mounted_elsewhere(tmp_path, declared)
+
+    filesystem_consistency(lambda: (cfg, backend))
+
+
+@pytest.mark.parametrize("declared", [None, {"/outputs/": "/nowhere/outputs/"}])
+def test_a_shell_not_finding_its_outputs_where_it_says_is_caught(cfg, tmp_path, declared):
+    """Declaring nothing is held to the dropped slash, and declaring is no way out of the
+    check: a wrong path fails as a missing one does."""
+    backend = _mounted_elsewhere(tmp_path, declared)
+
+    with pytest.raises(AssertionError, match="have to be one file"):
+        filesystem_consistency(lambda: (cfg, backend))
+
+
+@pytest.mark.parametrize("folder", ["inputs", "records", ".harness"])
+def test_a_shell_writing_a_kept_folder_it_declares_elsewhere_is_caught(cfg, tmp_path, folder):
+    """The write went to the dropped-slash path, which is not there, so a shell free to
+    rewrite the caller's inputs passed as one refused them."""
+    declared = {f"/{folder}/": f"{tmp_path}/my app/{folder}"}
+    backend = _mounted_elsewhere(tmp_path, declared)
+
+    with pytest.raises(AssertionError, match=f"the shell wrote under /{re.escape(folder)}, "):
+        shell_denied(lambda: (cfg, backend))
 
 
 def test_a_composite_of_a_deployment_s_own_puts_deepagents_files_at_the_root(cfg, session_dir):
